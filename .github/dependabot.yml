@@ -1,4 +1,5 @@
-# Keeps GitHub Actions (pinned to SHAs) and Python dependencies (uv.lock) up to date.
+# Keeps GitHub Actions (pinned to SHAs), Python dependencies (uv.lock) and the Docker base image
+# (pinned to a digest) up to date.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -18,4 +19,10 @@ updates:
     groups:
       python-minor-and-patch:
         update-types: [minor, patch]
+    labels: [chore]
+
+  - package-ecosystem: docker
+    directory: /parkinsons_Motor
+    schedule:
+      interval: weekly
     labels: [chore]

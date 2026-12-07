@@ -15,6 +15,12 @@ graders or reported results is called out explicitly.
   (0.542 vs 0.525) and hard (0.346 vs 0.345), and below the projected † scores
   ([docs/EVALUATING_THE_ADAPTER.md](docs/EVALUATING_THE_ADAPTER.md)).
 
+### Changed
+- The Docker image builds from a pinned base, `ghcr.io/meta-pytorch/openenv-base` at digest
+  `sha256:7a72511dd24b…` (tag `sha-d2099e0`, what `latest` pointed to on 2026-12-07), instead of
+  whatever `:latest` is at build time, so Space rebuilds are reproducible. Dependabot proposes
+  digest updates.
+
 ## [0.2.0] - 2026-12-05
 
 Open-source release: readiness work, evaluation tooling and a Gymnasium interface.
