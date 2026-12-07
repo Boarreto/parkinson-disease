@@ -10,7 +10,13 @@
 # - Standalone environments (with openenv from PyPI/Git)
 # The build script (openenv build) handles context detection and sets appropriate build args.
 
-ARG BASE_IMAGE=ghcr.io/meta-pytorch/openenv-base:latest
+# The base image is pinned by digest (the image tagged sha-d2099e0) so every rebuild of the Space
+# starts from the same image. It sits in a literal FROM line because Dependabot's docker updater
+# only reads those, not ARG defaults; it bumps the digest when `latest` moves. BASE_IMAGE still
+# overrides it, e.g. --build-arg BASE_IMAGE=<image>.
+ARG BASE_IMAGE=openenv-base
+FROM ghcr.io/meta-pytorch/openenv-base:latest@sha256:7a72511dd24be408de2b2f5af1d4fa0b2d2882bfd8a9730648968e216b61a819 AS openenv-base
+
 FROM ${BASE_IMAGE} AS builder
 
 WORKDIR /app
