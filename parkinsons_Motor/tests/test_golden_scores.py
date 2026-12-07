@@ -13,7 +13,7 @@ import pytest
 from parkinsons_Motor.server.parkinsons_Motor_environment import ParkinsonsMotorEnvironment
 from parkinsons_Motor.tests.golden import GOLDEN_PATH, reference_rollout
 
-GOLDEN = json.loads(GOLDEN_PATH.read_text())
+GOLDEN = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")

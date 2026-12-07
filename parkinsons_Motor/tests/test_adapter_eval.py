@@ -26,7 +26,7 @@ def test_dry_run_plays_every_paired_episode_in_full(dry_run_dir):
 
 
 def test_summary_pairs_the_variants_by_seed(dry_run_dir):
-    summary = json.loads((dry_run_dir / "summary.json").read_text())
+    summary = json.loads((dry_run_dir / "summary.json").read_text(encoding="utf-8"))
     easy = summary["results"]["easy"]
     assert easy["trained"]["n"] == easy["base"]["n"] == 2
     # The stub answers the same for both variants, so every paired difference is 0.
@@ -35,10 +35,10 @@ def test_summary_pairs_the_variants_by_seed(dry_run_dir):
 
 
 def test_a_rerun_skips_recorded_episodes(dry_run_dir, server_url):
-    before = (dry_run_dir / "results.jsonl").read_text()
+    before = (dry_run_dir / "results.jsonl").read_text(encoding="utf-8")
     main(["--dry-run", "--env-url", server_url, "--out", str(dry_run_dir),
           "--tasks", "easy", "medium", "--seeds", "101", "202"])  # fmt: skip
-    assert (dry_run_dir / "results.jsonl").read_text() == before
+    assert (dry_run_dir / "results.jsonl").read_text(encoding="utf-8") == before
 
 
 def test_merge_combines_per_gpu_runs(dry_run_dir, tmp_path):
@@ -47,7 +47,7 @@ def test_merge_combines_per_gpu_runs(dry_run_dir, tmp_path):
     a.write_text("".join(json.dumps(r) + "\n" for r in rows if r["seed"] == 101))
     b.write_text("".join(json.dumps(r) + "\n" for r in rows if r["seed"] == 202))
     main(["--merge", str(a), str(b), "--out", str(tmp_path / "merged")])
-    merged = json.loads((tmp_path / "merged" / "summary.json").read_text())
+    merged = json.loads((tmp_path / "merged" / "summary.json").read_text(encoding="utf-8"))
     assert merged["results"]["medium"]["paired_difference"]["n"] == 2
 
 
