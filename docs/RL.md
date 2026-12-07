@@ -67,6 +67,32 @@ The leaderboard evaluates on seeds 0-9, so **train on other seeds** (for example
 avoid fitting the evaluation episodes. Without a seed, the wrapper draws one from its own
 generator, so a wrapper seeded once gives a reproducible sequence of episodes.
 
+## Throughput
+
+One environment runs a few thousand steps per second on a single CPU core, with no GPU.
+`scripts/benchmark_speed.py` times episodes of random actions, both on `ParkinsonsMotorEnvironment`
+directly and through the Gymnasium wrapper. The calibration is loaded before timing starts:
+
+```bash
+uv run --project parkinsons_Motor --extra rl python scripts/benchmark_speed.py --episodes 20
+```
+
+Measured on 2026-12-07 on a Windows 10 desktop with an Intel Core 10th-generation (Comet Lake)
+CPU, Python 3.14 and numpy 2.4, 20 episodes per row:
+
+| Task | Interface | Steps/s | Episodes/s |
+|---|---|---:|---:|
+| easy | `ParkinsonsMotorEnvironment` | 3,550 | 98.6 |
+| easy | Gymnasium wrapper | 2,518 | 69.9 |
+| medium | `ParkinsonsMotorEnvironment` | 3,891 | 64.9 |
+| medium | Gymnasium wrapper | 3,634 | 60.6 |
+| hard | `ParkinsonsMotorEnvironment` | 4,479 | 29.9 |
+| hard | Gymnasium wrapper | 3,664 | 24.4 |
+
+Treat these as orders of magnitude: repeated runs on the same machine differed by up to about 30%.
+At about 3,000 steps/s, one million steps take roughly 6 minutes in one environment. The script
+runs in about 15 seconds with `--episodes 20`.
+
 ## Before reporting a result
 
 - **Easy is exploitable.** Six degenerate policies pass it
