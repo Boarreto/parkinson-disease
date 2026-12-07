@@ -79,3 +79,17 @@ def test_viewer_serves_html_or_build_instructions(client) -> None:
     response = client.get("/viewer")
     assert response.status_code in (200, 503)
     assert response.headers["content-type"].startswith("text/html")
+
+
+def test_startup_prewarms_calibration_through_the_lifespan(monkeypatch) -> None:
+    from parkinsons_Motor.server import app as app_module
+
+    calls = []
+
+    async def fake_prewarm() -> None:
+        calls.append("prewarm")
+
+    monkeypatch.setattr(app_module, "_prewarm_calibration", fake_prewarm)
+    with TestClient(app) as test_client:
+        assert calls == ["prewarm"]
+        assert test_client.get("/health").status_code == 200

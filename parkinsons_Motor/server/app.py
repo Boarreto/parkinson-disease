@@ -31,7 +31,10 @@ Usage:
 import asyncio
 import json
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
@@ -89,7 +92,6 @@ async def redirect_legacy_space_routes(request: Request, call_next):
     return await call_next(request)
 
 
-@app.on_event("startup")
 async def _prewarm_calibration() -> None:
     """Move the one-time calibration I/O off the user's first /reset.
 
@@ -112,6 +114,21 @@ async def _prewarm_calibration() -> None:
             _log.warning("calibration prewarm failed (will lazy-load on first reset): %s", exc)
 
     await asyncio.to_thread(_warm)
+
+
+# `create_app()` builds the FastAPI app, so wrap its lifespan rather than passing our own
+# to the constructor. The deprecated `@app.on_event("startup")` did the same job.
+_create_app_lifespan = app.router.lifespan_context
+
+
+@asynccontextmanager
+async def _lifespan(app_: Any) -> AsyncIterator[Any]:
+    async with _create_app_lifespan(app_) as state:
+        await _prewarm_calibration()
+        yield state
+
+
+app.router.lifespan_context = _lifespan
 
 
 class ViewerDemoStartRequest(BaseModel):

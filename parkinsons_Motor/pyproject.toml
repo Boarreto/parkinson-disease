@@ -90,8 +90,6 @@ markers = [
 # Warnings fail the suite, so new deprecations and leaks surface in the PR that causes them.
 filterwarnings = [
     "error",
-    # FastAPI's on_event is deprecated; replacing it is #54.
-    "ignore:\\s*on_event is deprecated:DeprecationWarning",
     # anyio's pytest plugin still imports pytest's old CallSpec2 name; remove once anyio updates.
     "ignore:_pytest.python.CallSpec2 has been renamed:pytest.PytestRemovedIn10Warning",
     # typer (imported by gradio) still calls deprecated click helpers; remove once typer updates.
