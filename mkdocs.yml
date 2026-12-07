@@ -26,6 +26,7 @@ nav:
       - Benchmark grade: BENCHMARK_GRADE.md
       - Glossary: GLOSSARY.md
   - Using it:
+      - "Tutorial: your first controller": TUTORIAL.md
       - Training with RL libraries: RL.md
       - Extending: EXTENDING.md
       - Evaluating the adapter: EVALUATING_THE_ADAPTER.md
