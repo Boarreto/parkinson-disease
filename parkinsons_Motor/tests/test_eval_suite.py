@@ -54,7 +54,7 @@ def test_full_suite_writes_a_complete_report(tmp_path, monkeypatch) -> None:
 
     eval_suite.main()
 
-    report = json.loads((tmp_path / "benchmark_eval.json").read_text())
+    report = json.loads((tmp_path / "benchmark_eval.json").read_text(encoding="utf-8"))
     assert set(report) >= {"public", "extended", "heldout", "public_seeds", "provenance"}
     for split, tasks in (("public", eval_suite.TASKS), ("extended", eval_suite.EXTENDED_TASKS)):
         assert set(report[split]) == set(tasks)
@@ -67,6 +67,6 @@ def test_full_suite_writes_a_complete_report(tmp_path, monkeypatch) -> None:
                 assert 0.0 <= summary["min"] <= summary["max"] <= 1.0
                 assert 0 <= block["successes"] <= block["num_runs"]
     assert set(report["heldout"]) == set(eval_suite.HELDOUT_CONFIG)
-    markdown = (tmp_path / "benchmark_eval.md").read_text()
+    markdown = (tmp_path / "benchmark_eval.md").read_text(encoding="utf-8")
     assert markdown.startswith("# Benchmark Evaluation Report")
     assert "95% CI" in markdown

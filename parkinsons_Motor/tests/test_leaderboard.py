@@ -25,10 +25,12 @@ def _rounded(value, digits=9):
 
 def test_committed_leaderboard_matches_a_fresh_build():
     markdown, entries = leaderboard.build()
-    assert (ROOT / leaderboard.MD_PATH).read_text() == markdown, (
+    assert (ROOT / leaderboard.MD_PATH).read_text(encoding="utf-8") == markdown, (
         "docs/LEADERBOARD.md is stale: run python -m parkinsons_Motor.evaluation.leaderboard"
     )
-    assert _rounded(json.loads((ROOT / leaderboard.JSON_PATH).read_text())) == _rounded(entries)
+    assert _rounded(
+        json.loads((ROOT / leaderboard.JSON_PATH).read_text(encoding="utf-8"))
+    ) == _rounded(entries)
 
 
 def test_every_row_cites_an_existing_result_file_and_no_placeholder():
@@ -38,7 +40,7 @@ def test_every_row_cites_an_existing_result_file_and_no_placeholder():
 
 
 def test_committed_baselines_reproduce():
-    committed = json.loads((ROOT / leaderboard.BASELINES).read_text())
+    committed = json.loads((ROOT / leaderboard.BASELINES).read_text(encoding="utf-8"))
     cfg = committed["config"]
     fresh = evaluate(cfg["policies"], cfg["tasks"], cfg["seeds"])
     key = lambda e: (e["policy"], e["task_id"], e["seed"])  # noqa: E731
@@ -67,7 +69,7 @@ def _replay(rollout):
 @pytest.mark.parametrize("model", sorted(leaderboard.LLM_RUNS))
 def test_saved_llm_rollouts_replay_in_the_current_environment(model):
     """Backs the leaderboard note: same dynamics and grader as when the runs were made."""
-    run = json.loads((ROOT / leaderboard.LLM_RUNS[model]).read_text())
+    run = json.loads((ROOT / leaderboard.LLM_RUNS[model]).read_text(encoding="utf-8"))
     for task in run["per_task"]:
         for rollout in task["rollouts"]:
             rewards, score = _replay(rollout)

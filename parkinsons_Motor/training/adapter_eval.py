@@ -220,7 +220,9 @@ def start_env_server(port: int) -> subprocess.Popen:
 def load_rows(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 async def run_episodes(
@@ -263,7 +265,7 @@ async def run_episodes(
             "wall_s": round(time.time() - start, 1),
         }
         async with lock:
-            with results_path.open("a") as fh:
+            with results_path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(row) + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())

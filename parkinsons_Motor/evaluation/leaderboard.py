@@ -36,7 +36,7 @@ JSON_PATH = Path("docs/leaderboard.json")
 
 
 def _entry(name: str, kind: str, source: Path, per_task: dict[str, dict[str, Any]]) -> dict:
-    return {"name": name, "kind": kind, "source": str(source), "tasks": per_task}
+    return {"name": name, "kind": kind, "source": source.as_posix(), "tasks": per_task}
 
 
 def _task_summary(scores: list[float], successes: int) -> dict[str, Any]:
@@ -48,7 +48,7 @@ def _task_summary(scores: list[float], successes: int) -> dict[str, Any]:
 def collect(root: Path = REPO_ROOT) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
 
-    baselines = json.loads((root / BASELINES).read_text())
+    baselines = json.loads((root / BASELINES).read_text(encoding="utf-8"))
     for name, res in baselines["results"].items():
         per_task = {}
         for task_id in TASKS:
@@ -62,7 +62,7 @@ def collect(root: Path = REPO_ROOT) -> list[dict[str, Any]]:
         entries.append(_entry(name, kind, BASELINES, per_task))
 
     for name, path in LLM_RUNS.items():
-        run = json.loads((root / path).read_text())
+        run = json.loads((root / path).read_text(encoding="utf-8"))
         per_task = {}
         for task in run["per_task"]:
             rollouts = task["rollouts"]
@@ -74,7 +74,10 @@ def collect(root: Path = REPO_ROOT) -> list[dict[str, Any]]:
     if (root / ADAPTER).exists():
         rows = [
             json.loads(line)
-            for line in (root / ADAPTER).with_name("results.jsonl").read_text().splitlines()
+            for line in (root / ADAPTER)
+            .with_name("results.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
             if line.strip()
         ]
         for variant, name in (
@@ -166,8 +169,10 @@ def main(argv: Sequence[str] | None = None) -> None:
             ]
         )
     markdown, entries = build()
-    (REPO_ROOT / MD_PATH).write_text(markdown)
-    (REPO_ROOT / JSON_PATH).write_text(json.dumps(entries, indent=2) + "\n")
+    (REPO_ROOT / MD_PATH).write_text(markdown, encoding="utf-8", newline="\n")
+    (REPO_ROOT / JSON_PATH).write_text(
+        json.dumps(entries, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
     print(f"wrote {MD_PATH} and {JSON_PATH} ({len(entries)} entries)")
 
 

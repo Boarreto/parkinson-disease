@@ -45,7 +45,7 @@ def test_markdown_marks_the_oracle(report):
 
 def test_files_round_trip(report, tmp_path):
     json_path, csv_path = write_report(report, tmp_path / "run")
-    assert json.loads(json_path.read_text())["config"] == report["config"]
+    assert json.loads(json_path.read_text(encoding="utf-8"))["config"] == report["config"]
     with csv_path.open() as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == len(report["episodes"])

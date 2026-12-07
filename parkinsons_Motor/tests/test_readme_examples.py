@@ -15,10 +15,12 @@ NEEDS_EXTERNAL = ("unsloth", "trl", "openai", "transformers", ".sync()", "base_u
 
 def runnable_examples() -> list[tuple[int, str]]:
     examples = []
-    for match in re.finditer(r"```python\n(.*?)```", README.read_text(), flags=re.S):
+    for match in re.finditer(
+        r"```python\n(.*?)```", README.read_text(encoding="utf-8"), flags=re.S
+    ):
         code = match.group(1)
         if "parkinsons_Motor" in code and not any(m in code for m in NEEDS_EXTERNAL):
-            line = README.read_text()[: match.start()].count("\n") + 1
+            line = README.read_text(encoding="utf-8")[: match.start()].count("\n") + 1
             examples.append((line, code))
     return examples
 
