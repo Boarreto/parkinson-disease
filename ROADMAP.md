@@ -45,11 +45,11 @@ issue; comment there before starting so work isn't duplicated. Items marked
 
 ## 4. Engineering (good first issues)
 
-- Resolve LLM credentials lazily in `inference.py` so it can be imported without secrets
-  ([#56](https://github.com/VirusHacks/parkinson-disease/issues/56)).
-- Replace FastAPI's deprecated `on_event` startup hook
-  ([#54](https://github.com/VirusHacks/parkinson-disease/issues/54)).
-- Pin the Docker base image ([#57](https://github.com/VirusHacks/parkinson-disease/issues/57)).
+Small, self-contained tasks (tests, docs, tooling) are tracked as issues labelled
+`good first issue`. See the
+[open `good first issue` list](https://github.com/VirusHacks/parkinson-disease/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+for what is available now. To pick one up, comment `/take` on it: the issue is assigned to you,
+so nobody else writes the same change (see [CONTRIBUTING.md](./CONTRIBUTING.md)).
 
 ## Out of scope
 

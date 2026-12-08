@@ -8,6 +8,7 @@ writes ``<out>.json`` (provenance, configuration, per-task summaries with 95%
 confidence intervals, every episode) and ``<out>.csv`` (one row per episode),
 and prints a Markdown table. Privileged policies are marked as oracles.
 ``--trajectories run.jsonl`` also keeps every step of every episode.
+``--tasks`` also takes the groups ``public`` (easy, medium, hard), ``expert`` and ``all``.
 """
 
 from __future__ import annotations
@@ -27,6 +28,38 @@ CSV_FIELDS = [
     "policy", "privileged", "task_id", "seed", "patient_profile_id",
     "score", "success", "n_steps", "total_reward",
 ]  # fmt: skip
+
+
+# Each task's canonical id, in registry order; the other registry keys are legacy aliases.
+CANONICAL_TASKS: list[str] = [key for key, task in TASK_REGISTRY.items() if key == task.task_id]
+# Task groups accepted by --tasks, built from each task's difficulty in the registry.
+TASK_GROUPS: dict[str, list[str]] = {
+    "public": [t for t in CANONICAL_TASKS if TASK_REGISTRY[t].difficulty != "expert"],
+    "expert": [t for t in CANONICAL_TASKS if TASK_REGISTRY[t].difficulty == "expert"],
+    "all": list(CANONICAL_TASKS),
+}
+
+
+def task_spec(value: str) -> str:
+    """argparse type for ``--tasks``: a task id, a legacy alias or a group name."""
+    if value in TASK_GROUPS or value in TASK_REGISTRY:
+        return value
+    choices = ", ".join([*TASK_GROUPS, *CANONICAL_TASKS])
+    raise argparse.ArgumentTypeError(f"unknown task {value!r} (choose from {choices})")
+
+
+def expand_tasks(specs: Iterable[str]) -> list[str]:
+    """Expand group names into their task ids, keeping order and dropping repeats.
+
+    ``["public", "fragile_patient"]`` -> ``["easy", "medium", "hard", "fragile_patient"]``.
+    Task ids and aliases are kept as given.
+    """
+    tasks: list[str] = []
+    for spec in specs:
+        for task_id in TASK_GROUPS.get(spec, [spec]):
+            if task_id not in tasks:
+                tasks.append(task_id)
+    return tasks
 
 
 def parse_seeds(specs: Iterable[str]) -> list[int]:
@@ -127,7 +160,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--policies", nargs="+", default=list_policies(), choices=list_policies())
     ap.add_argument(
-        "--tasks", nargs="+", default=["easy", "medium", "hard"], choices=list(TASK_REGISTRY)
+        "--tasks",
+        nargs="+",
+        default=["public"],
+        type=task_spec,
+        metavar="TASK",
+        help=(
+            f"task ids or groups (default: public). public: {' '.join(TASK_GROUPS['public'])}. "
+            f"expert: {' '.join(TASK_GROUPS['expert'])}. all: both groups. "
+            "Legacy task aliases are still accepted."
+        ),
     )
     ap.add_argument("--seeds", nargs="+", default=["0-9"], help="seeds or ranges, e.g. 0-9 42")
     ap.add_argument(
@@ -141,7 +183,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     report = evaluate(
         args.policies,
-        args.tasks,
+        expand_tasks(args.tasks),
         parse_seeds(args.seeds),
         patient_profile_id=args.patient_profile,
         trajectories=args.trajectories,
