@@ -12,6 +12,7 @@ The wrapper runs the environment in-process. Observations hold only what a deplo
 controller could measure: the hidden ground truth in ``metadata`` (read only by oracle
 baselines) and the event schedule, which reveals future events (#129), are left out.
 Episodes have a fixed length per task, so ``truncated`` is always ``False``.
+Pass ``render_mode="ansi"`` to get a one-line text summary of the last step from ``render()``.
 """
 
 from __future__ import annotations
@@ -100,9 +101,12 @@ class MotorAssistGymEnv(gym.Env):
             by the grader score.
         rescale_actions: Expose actions as [-1, 1]^4 and map them into the physical bounds.
         patient_profile_id: Patient profile; ``None`` keeps the environment's default.
+        render_mode: ``"ansi"`` makes ``render()`` return a one-line text summary of the last
+            step; ``None`` (the default) disables rendering.
     """
 
-    metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
+    # One environment step is a 20 ms control decision.
+    metadata: ClassVar[dict[str, Any]] = {"render_modes": ["ansi"], "render_fps": 50}
 
     def __init__(
         self,
@@ -111,9 +115,16 @@ class MotorAssistGymEnv(gym.Env):
         reward_mode: str = "dense",
         rescale_actions: bool = False,
         patient_profile_id: str | None = None,
+        render_mode: str | None = None,
     ) -> None:
         if reward_mode not in REWARD_MODES:
             raise ValueError(f"reward_mode must be one of {REWARD_MODES}, got {reward_mode!r}")
+        if render_mode is not None and render_mode not in self.metadata["render_modes"]:
+            raise ValueError(
+                f"render_mode must be None or one of {self.metadata['render_modes']}, "
+                f"got {render_mode!r}"
+            )
+        self.render_mode = render_mode
         self.task_id = get_task(task_id).task_id
         self.reward_mode = reward_mode
         self.rescale_actions = rescale_actions
@@ -123,6 +134,9 @@ class MotorAssistGymEnv(gym.Env):
         self._n_steps = get_task(self.task_id).n_steps
         self._step = 0
         self._seed: int | None = None
+        self._last_obs: Any = None
+        self._last_action: ParkinsonsMotorAction | None = None
+        self._last_reward: float | None = None
         if rescale_actions:
             self.action_space = spaces.Box(-1.0, 1.0, shape=(4,), dtype=np.float32)
         else:
@@ -148,10 +162,12 @@ class MotorAssistGymEnv(gym.Env):
             seed=self._seed,
             patient_profile_id=options.get("patient_profile_id", self.patient_profile_id),
         )
+        self._last_obs, self._last_action, self._last_reward = obs, None, None
         return encode_observation(obs, 0, self._n_steps), self._info()
 
     def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
-        obs = self._env.step(to_action(action, rescaled=self.rescale_actions))
+        env_action = to_action(action, rescaled=self.rescale_actions)
+        obs = self._env.step(env_action)
         self._step += 1
         terminated = bool(obs.done)
         info = self._info()
@@ -170,7 +186,34 @@ class MotorAssistGymEnv(gym.Env):
             "dense+terminal": dense + grade,
             "terminal": grade,
         }[self.reward_mode]
+        self._last_obs, self._last_action, self._last_reward = obs, env_action, reward
         return encode_observation(obs, self._step, self._n_steps), reward, terminated, False, info
+
+    def render(self) -> str | None:
+        """With ``render_mode="ansi"``, a one-line summary of the last step; otherwise ``None``.
+
+        The line shows the step, the action just applied (after clipping), ``beta_arv``,
+        ``tremor_arv``, ``side_effect_load`` and the last reward. Right after ``reset()`` the
+        action and reward are shown as ``-``.
+        """
+        if self.render_mode != "ansi":
+            return None
+        if self._last_obs is None:
+            return "not reset yet: call reset() before render()"
+        obs, action = self._last_obs, self._last_action
+        if action is None:
+            action_text = "action -"
+        else:
+            action_text = (
+                f"amp {action.dbs_amplitude:.2f} mA, pw {action.dbs_pulse_width:.2f} ms, "
+                f"freq {action.dbs_frequency:.0f} Hz"
+            )
+        reward_text = "-" if self._last_reward is None else f"{self._last_reward:+.3f}"
+        return (
+            f"step {self._step}/{self._n_steps} | {action_text} | "
+            f"beta {obs.beta_arv:.3f} | tremor {obs.tremor_arv:.3f} | "
+            f"side_effect_load {obs.side_effect_load:.3f} | reward {reward_text}"
+        )
 
     def _info(self) -> dict[str, Any]:
         return {"task_id": self._episode_task, "seed": self._seed, "step": self._step}

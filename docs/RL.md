@@ -24,6 +24,10 @@ obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
 To run another task or patient profile in the same environment, pass it to `reset`:
 `env.reset(seed=0, options={"task_id": "hard", "patient_profile_id": "fragile"})`.
 
+To print the state while debugging a policy, create the environment with
+`gym.make("MotorAssist/easy-v0", render_mode="ansi")`: after each step, `env.render()` returns a line
+such as `step 1/36 | amp 0.80 mA, pw 0.10 ms, freq 130 Hz | beta 0.708 | tremor 0.192 | side_effect_load 0.045 | reward +0.608`.
+
 ## Spaces
 
 **Action:** `Box(4)`. The four parameters are motor command [-1, 1], amplitude [0, 5] mA, pulse

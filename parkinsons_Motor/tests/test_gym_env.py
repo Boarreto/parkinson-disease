@@ -129,3 +129,50 @@ def test_unseeded_wrapper_is_reproducible_from_its_own_seed():
     first_a, _ = a.reset()
     first_b, _ = b.reset()
     assert np.array_equal(first_a, first_b)
+
+
+def test_ansi_render_mode_passes_the_gymnasium_checker():
+    env = gym.make("MotorAssist/easy-v0", render_mode="ansi", rescale_actions=True)
+    assert env.unwrapped.render_mode == "ansi"
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=".*Box observation space (minimum|maximum).*")
+        check_env(env.unwrapped)
+
+
+def test_ansi_render_describes_the_last_step():
+    env = gym_env.MotorAssistGymEnv("easy", render_mode="ansi")
+    env.reset(seed=0)
+    obs = env._env._last_obs_for_test
+    assert env.render() == (
+        f"step 0/36 | action - | beta {obs.beta_arv:.3f} | tremor {obs.tremor_arv:.3f} | "
+        f"side_effect_load {obs.side_effect_load:.3f} | reward -"
+    )
+
+    _, reward, _, _, _ = env.step(np.array([0.1, 0.8, 0.10, 130.0]))
+    obs = env._env._last_obs_for_test
+    text = env.render()
+    assert isinstance(text, str) and "\n" not in text
+    assert text == (
+        f"step 1/36 | amp 0.80 mA, pw 0.10 ms, freq 130 Hz | beta {obs.beta_arv:.3f} | "
+        f"tremor {obs.tremor_arv:.3f} | side_effect_load {obs.side_effect_load:.3f} | "
+        f"reward {reward:+.3f}"
+    )
+
+
+def test_render_shows_the_clipped_action():
+    env = gym_env.MotorAssistGymEnv("easy", render_mode="ansi")
+    env.reset(seed=0)
+    env.step(np.array([0.0, 9.0, 0.5, 20.0]))
+    assert "amp 5.00 mA, pw 0.20 ms, freq 60 Hz" in env.render()
+
+
+def test_rendering_is_off_by_default():
+    env = gym.make("MotorAssist/easy-v0")
+    assert env.unwrapped.render_mode is None
+    env.reset(seed=0)
+    assert env.unwrapped.render() is None
+
+
+def test_unknown_render_mode_is_rejected():
+    with pytest.raises(ValueError, match="render_mode"):
+        gym_env.MotorAssistGymEnv("easy", render_mode="human")
