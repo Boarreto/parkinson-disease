@@ -192,9 +192,11 @@ class MotorAssistGymEnv(gym.Env):
     def render(self) -> str | None:
         """With ``render_mode="ansi"``, a one-line summary of the last step; otherwise ``None``.
 
-        The line shows the step, the action just applied (after clipping), ``beta_arv``,
-        ``tremor_arv``, ``side_effect_load`` and the last reward. Right after ``reset()`` the
-        action and reward are shown as ``-``.
+        The line shows the step, the stimulation the environment applied, ``beta_arv``,
+        ``tremor_arv``, ``side_effect_load`` and the last reward. Amplitude and pulse width are
+        the observation's ``dbs_amplitude_ma`` and ``dbs_pulse_width_ms``, after the task and
+        patient limits; when these differ from the requested action, the request is shown too.
+        Right after ``reset()`` the action and reward are shown as ``-``.
         """
         if self.render_mode != "ansi":
             return None
@@ -204,10 +206,17 @@ class MotorAssistGymEnv(gym.Env):
         if action is None:
             action_text = "action -"
         else:
-            action_text = (
-                f"amp {action.dbs_amplitude:.2f} mA, pw {action.dbs_pulse_width:.2f} ms, "
-                f"freq {action.dbs_frequency:.0f} Hz"
-            )
+            amp, pw = float(obs.dbs_amplitude_ma), float(obs.dbs_pulse_width_ms)
+            # The environment clamps frequency to the same [60, 185] Hz as ACTION_LOW/HIGH, so
+            # the wrapper-clipped request is the applied frequency.
+            action_text = f"amp {amp:.2f} mA, pw {pw:.2f} ms, freq {action.dbs_frequency:.0f} Hz"
+            if not (
+                np.isclose(amp, action.dbs_amplitude) and np.isclose(pw, action.dbs_pulse_width)
+            ):
+                action_text += (
+                    f" (clipped from amp {action.dbs_amplitude:.2f} mA, "
+                    f"pw {action.dbs_pulse_width:.2f} ms)"
+                )
         reward_text = "-" if self._last_reward is None else f"{self._last_reward:+.3f}"
         return (
             f"step {self._step}/{self._n_steps} | {action_text} | "
