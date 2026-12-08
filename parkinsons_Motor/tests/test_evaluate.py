@@ -6,12 +6,15 @@ import json
 import pytest
 
 from parkinsons_Motor.evaluation.evaluate import (
+    TASK_GROUPS,
     evaluate,
+    expand_tasks,
     main,
     parse_seeds,
     to_markdown,
     write_report,
 )
+from parkinsons_Motor.tasks.registry import TASK_REGISTRY
 
 
 def test_parse_seeds_accepts_ranges_and_single_values():
@@ -56,3 +59,62 @@ def test_cli_writes_both_files(tmp_path, capsys):
     main(["--policies", "no_dbs", "--tasks", "easy", "--seeds", "0", "--out", str(tmp_path / "x")])
     assert (tmp_path / "x.json").exists() and (tmp_path / "x.csv").exists()
     assert "| no_dbs |" in capsys.readouterr().out
+
+
+def test_task_groups_come_from_the_registry_difficulty():
+    assert TASK_GROUPS["public"] == ["easy", "medium", "hard"]
+    assert len(TASK_GROUPS["expert"]) == 7
+    assert all(TASK_REGISTRY[t].difficulty == "expert" for t in TASK_GROUPS["expert"])
+    assert TASK_GROUPS["all"] == TASK_GROUPS["public"] + TASK_GROUPS["expert"]
+    # Only canonical ids: the legacy aliases appear in no group.
+    assert set(TASK_GROUPS["all"]) == {t.task_id for t in TASK_REGISTRY.values()}
+    assert "beta_suppression" not in TASK_GROUPS["all"]
+
+
+def test_expand_tasks_expands_groups_and_keeps_ids_and_aliases():
+    assert expand_tasks(["expert"]) == TASK_GROUPS["expert"]
+    assert expand_tasks(["public", "fragile_patient"]) == [
+        "easy",
+        "medium",
+        "hard",
+        "fragile_patient",
+    ]
+    assert expand_tasks(["hard", "easy"]) == ["hard", "easy"]
+    assert expand_tasks(["beta_suppression"]) == ["beta_suppression"]
+    # Repeats are dropped, keeping the first occurrence.
+    assert expand_tasks(["easy", "public", "all"]) == TASK_GROUPS["all"]
+
+
+def _cli_config(tmp_path, *tasks):
+    main(["--policies", "no_dbs", *tasks, "--seeds", "0", "--out", str(tmp_path / "run")])
+    return json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))["config"]
+
+
+def test_cli_evaluates_the_expert_group(tmp_path, capsys):
+    config = _cli_config(tmp_path, "--tasks", "expert")
+    assert config["tasks"] == TASK_GROUPS["expert"]
+    header = capsys.readouterr().out.splitlines()[2]
+    assert header == "| Policy | " + " | ".join(TASK_GROUPS["expert"]) + " |"
+
+
+def test_cli_default_is_still_easy_medium_hard(tmp_path):
+    assert _cli_config(tmp_path)["tasks"] == ["easy", "medium", "hard"]
+
+
+def test_cli_still_accepts_a_legacy_alias(tmp_path):
+    assert _cli_config(tmp_path, "--tasks", "beta_suppression")["tasks"] == ["beta_suppression"]
+
+
+def test_cli_rejects_an_unknown_task(capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["--tasks", "no_such_task"])
+    assert exc.value.code == 2
+    assert "unknown task 'no_such_task'" in capsys.readouterr().err
+
+
+def test_help_lists_only_canonical_task_ids(capsys):
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    out = capsys.readouterr().out
+    assert "fragile_patient" in out and "public" in out
+    assert "beta_suppression" not in out and "full_episode" not in out
