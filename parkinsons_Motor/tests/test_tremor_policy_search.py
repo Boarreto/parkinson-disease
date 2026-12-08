@@ -1,0 +1,103 @@
+"""Tests for the helpers in evaluation/tremor_policy_search.py.
+
+The real ``search()`` sweep runs hundreds of medium episodes. Here it only runs
+with ``run_episode`` stubbed out, to check how it ranks candidates and what it writes.
+"""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from parkinsons_Motor.core.models import ParkinsonsMotorAction
+from parkinsons_Motor.evaluation import tremor_policy_search as tps
+
+
+def test_summarize_a_known_list() -> None:
+    summary = tps.summarize([0.2, 0.4, 0.6])
+
+    assert summary["mean"] == pytest.approx(0.4)
+    # Population standard deviation: sqrt(((-0.2)^2 + 0 + 0.2^2) / 3).
+    assert summary["std"] == pytest.approx((0.08 / 3) ** 0.5)
+    assert summary["min"] == 0.2
+    assert summary["max"] == 0.6
+
+
+def test_summarize_a_single_value_has_no_spread() -> None:
+    assert tps.summarize([0.7]) == {"mean": 0.7, "std": 0.0, "min": 0.7, "max": 0.7}
+
+
+def test_constant_policy_sets_amplitude_and_pulse_width() -> None:
+    policy = tps.constant_policy_factory(amp=1.2, pw=0.08, gain=1.0)
+
+    action = policy(SimpleNamespace(target_output=0.3))
+
+    assert isinstance(action, ParkinsonsMotorAction)
+    assert action.dbs_amplitude == 1.2
+    assert action.dbs_pulse_width == 0.08
+    assert action.motor_command == pytest.approx(0.3)
+
+
+@pytest.mark.parametrize(
+    "target, expected",
+    [(0.5, 0.65), (0.9, 1.0), (-0.9, -1.0)],
+)
+def test_constant_policy_scales_and_clamps_the_motor_command(
+    target: float, expected: float
+) -> None:
+    policy = tps.constant_policy_factory(amp=0.8, pw=0.10, gain=1.3)
+
+    action = policy(SimpleNamespace(target_output=target))
+
+    assert action.motor_command == pytest.approx(expected)
+    assert -1.0 <= action.motor_command <= 1.0
+
+
+def test_run_episode_scores_a_seeded_episode_reproducibly() -> None:
+    policy = tps.constant_policy_factory(amp=0.8, pw=0.10, gain=1.0)
+
+    first = tps.run_episode(policy, seed=0)
+    second = tps.run_episode(policy, seed=0)
+
+    assert 0.0 <= first["score"] <= 1.0
+    assert isinstance(first["success"], bool)
+    assert first == second
+
+
+def test_run_episode_uses_the_requested_patient_profile() -> None:
+    policy = tps.constant_policy_factory(amp=0.8, pw=0.10, gain=1.0)
+
+    run = tps.run_episode(policy, tps.HELDOUT["seed"], tps.HELDOUT["patient_profile_id"])
+
+    assert run["patient_profile_id"] == "fragile"
+    assert 0.0 <= run["score"] <= 1.0
+
+
+def test_search_ranks_candidates_and_writes_both_reports(monkeypatch, tmp_path, capsys) -> None:
+    def fake_run_episode(policy_fn, seed, patient_profile_id=None):
+        # Score depends only on the policy's amplitude, so 1.0 mA should win.
+        amp = policy_fn(SimpleNamespace(target_output=0.0)).dbs_amplitude
+        score = 1.0 - abs(amp - 1.0)
+        return {"score": score, "success": score > 0.9, "patient_profile_id": patient_profile_id}
+
+    monkeypatch.setattr(tps, "run_episode", fake_run_episode)
+    monkeypatch.setattr(tps, "OUTPUT_DIR", tmp_path / "search")
+    monkeypatch.setattr(tps, "JSON_PATH", tmp_path / "search" / "result.json")
+    monkeypatch.setattr(tps, "MD_PATH", tmp_path / "search" / "result.md")
+
+    tps.search()
+
+    payload = json.loads((tmp_path / "search" / "result.json").read_text(encoding="utf-8"))
+    best = payload["best_candidate"]
+    assert best["amp"] == 1.0
+    assert best["public_successes"] == len(tps.PUBLIC_SEEDS)
+    assert best["public_summary"]["std"] == 0.0
+    assert len(payload["top_candidates"]) == 12
+    objectives = [candidate["objective"] for candidate in payload["top_candidates"]]
+    assert objectives == sorted(objectives, reverse=True)
+
+    markdown = (tmp_path / "search" / "result.md").read_text(encoding="utf-8")
+    assert markdown.startswith("# Tremor Policy Search")
+    assert "- amplitude: `1.00` mA" in markdown
+    assert markdown.count("\n| ") == 1 + 12  # header row plus the top 12
+    assert "Wrote" in capsys.readouterr().out
