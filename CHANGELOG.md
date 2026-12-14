@@ -31,6 +31,10 @@ graders or reported results is called out explicitly.
 - `motorassist-eval --out run --trajectories run.json` (or `run.csv`) stops with a usage error
   before any episode runs, instead of overwriting the trajectories with the report. Relative
   and absolute spellings of the same path are compared after normalization (#431).
+- The same check now also stops `--out Run --trajectories run.json` when `Run.json` already
+  exists on a case-insensitive file system (macOS, Windows), and a `--trajectories` file that is
+  a hard link to a report file. Both paths must exist for this; two new names that differ only
+  in case are still compared as text (#467).
 - `PIDPolicy` checks its structural bounds in the constructor: a non-finite or negative
   `max_step`, `integral_limit`, `min_amp` or `max_amp`, or `min_amp > max_amp`, now raises a
   `ValueError` naming the parameter instead of silently reversing the slew-rate or amplitude

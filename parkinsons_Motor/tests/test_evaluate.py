@@ -2,6 +2,7 @@
 
 import csv
 import json
+import os
 
 import pytest
 
@@ -297,3 +298,57 @@ def test_cli_refuses_a_bad_seed_with_status_2(monkeypatch, capsys, seeds):
         evaluate_module.main()
     assert caught.value.code == 2
     assert seeds in capsys.readouterr().err
+
+
+def _case_insensitive(directory):
+    probe = directory / "CaseProbe"
+    probe.write_text("")
+    try:
+        return (directory / "caseprobe").exists()
+    finally:
+        probe.unlink()
+
+
+def test_cli_rejects_a_case_alias_of_an_existing_report_file(
+    tmp_path, monkeypatch, capsys, no_evaluation
+):
+    if not _case_insensitive(tmp_path):
+        pytest.skip("the temporary directory is on a case-sensitive file system")
+    # On macOS and Windows an existing Run.json is also reachable as run.json.
+    monkeypatch.chdir(tmp_path)
+    sentinel = tmp_path / "Run.json"
+    sentinel.write_text("keep me\n")
+    with pytest.raises(SystemExit) as exc:
+        main(["--out", "Run", "--trajectories", "run.json"])
+    assert exc.value.code == 2
+    assert "--trajectories run.json" in capsys.readouterr().err
+    assert sentinel.read_text() == "keep me\n"
+
+
+def test_cli_keeps_files_that_differ_only_in_case_apart_on_a_case_sensitive_file_system(
+    tmp_path, monkeypatch, no_evaluation
+):
+    if _case_insensitive(tmp_path):
+        pytest.skip("the temporary directory is on a case-insensitive file system")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Run.json").write_text("report\n")
+    (tmp_path / "run.json").write_text("trajectories\n")
+    with pytest.raises(_EvaluationStarted):
+        main(["--out", "Run", "--trajectories", "run.json"])
+
+
+def test_cli_rejects_trajectories_that_are_a_hard_link_to_a_report_file(
+    tmp_path, capsys, no_evaluation
+):
+    report = tmp_path / "run.csv"
+    report.write_text("keep me\n")
+    link = tmp_path / "steps.jsonl"
+    try:
+        os.link(report, link)
+    except OSError as error:
+        pytest.skip(f"hard links are not available here: {error}")
+    with pytest.raises(SystemExit) as exc:
+        main(["--out", str(tmp_path / "run"), "--trajectories", str(link)])
+    assert exc.value.code == 2
+    assert "run.csv" in capsys.readouterr().err
+    assert report.read_text() == "keep me\n"

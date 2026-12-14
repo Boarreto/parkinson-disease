@@ -172,6 +172,24 @@ def report_paths(out: Path) -> tuple[Path, Path]:
     return out.with_suffix(".json"), out.with_suffix(".csv")
 
 
+def same_output_file(a: Path, b: Path) -> bool:
+    """Whether writing ``a`` and then ``b`` would write the same file.
+
+    Paths are first compared after resolving and normalizing them, so ``sub/../run.csv`` and
+    an absolute ``run.csv`` match. When both paths already exist, ``os.path.samefile`` also
+    catches names the text comparison can't see: another letter case on a case-insensitive
+    file system (``Run.json`` and ``run.json`` on macOS and Windows) or a hard link. For a
+    path that doesn't exist yet only the text comparison applies, so two new names that
+    differ only in case on a case-insensitive file system are not caught.
+    """
+    if os.path.normcase(a.resolve()) == os.path.normcase(b.resolve()):
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:  # at least one of them doesn't exist yet
+        return False
+
+
 def write_report(report: dict[str, Any], out: Path) -> tuple[Path, Path]:
     out.parent.mkdir(parents=True, exist_ok=True)
     json_path, csv_path = report_paths(out)
@@ -218,9 +236,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     # The trajectories are written first, so a report on the same file would replace them.
     # Checked before any episode runs or any file is touched.
     if args.out and args.trajectories:
-        trajectories = os.path.normcase(args.trajectories.resolve())
         for path in report_paths(args.out):
-            if os.path.normcase(path.resolve()) == trajectories:
+            if same_output_file(path, args.trajectories):
                 ap.error(
                     f"--trajectories {args.trajectories} is the report file {path} that "
                     f"--out {args.out} writes; choose another --trajectories path or --out name"
