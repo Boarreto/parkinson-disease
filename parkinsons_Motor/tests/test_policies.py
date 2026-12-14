@@ -1,11 +1,13 @@
 """The policy interface: every registered policy plays a full, graded episode."""
 
 import itertools
+from types import SimpleNamespace
 
 import pytest
 
 from parkinsons_Motor.evaluation import eval_suite
 from parkinsons_Motor.policies import Policy, list_policies, make_policy, run_episode
+from parkinsons_Motor.policies.scripted import constant_policy
 from parkinsons_Motor.tasks.registry import TASK_REGISTRY
 
 
@@ -167,3 +169,57 @@ def test_a_second_run_resets_the_policy_again_before_its_first_action():
         ("act",),
         ("act",),
     ]
+
+
+# Issue #425: test constant-policy gain and clipping without running an episode.
+
+
+@pytest.mark.parametrize(
+    ("target", "gain", "expected"),
+    [
+        (0.0, 1.0, 0.0),  # Zero
+        (0.5, 1.0, 0.5),  # Interior value
+        (-1.0, 1.0, -1.0),  # Exact lower boundary
+        (1.0, 1.0, 1.0),  # Exact upper boundary
+        (0.75, 2.0, 1.0),  # Clip above +1
+        (-0.75, 2.0, -1.0),  # Clip below -1
+    ],
+)
+def test_constant_policy_gain_and_clipping(target, gain, expected):
+    policy = constant_policy(amp=2.0, pw=0.10, gain=gain)
+
+    obs = SimpleNamespace(target_output=target)
+    action = policy(obs)
+
+    assert action.motor_command == expected
+    assert action.dbs_amplitude == 2.0
+    assert action.dbs_pulse_width == 0.10
+
+
+def test_constant_policy_uses_default_gain():
+    policy = constant_policy(amp=1.5, pw=0.08)
+
+    obs = SimpleNamespace(target_output=0.4)
+    action = policy(obs)
+
+    assert action.motor_command == 0.4
+    assert action.dbs_amplitude == 1.5
+    assert action.dbs_pulse_width == 0.08
+
+
+def test_constant_policies_keep_independent_settings():
+    policy_one = constant_policy(amp=1.0, pw=0.08, gain=2.0)
+    policy_two = constant_policy(amp=3.0, pw=0.15, gain=0.5)
+
+    obs = SimpleNamespace(target_output=0.4)
+
+    action_one = policy_one(obs)
+    action_two = policy_two(obs)
+
+    assert action_one.motor_command == 0.8
+    assert action_one.dbs_amplitude == 1.0
+    assert action_one.dbs_pulse_width == 0.08
+
+    assert action_two.motor_command == 0.2
+    assert action_two.dbs_amplitude == 3.0
+    assert action_two.dbs_pulse_width == 0.15
