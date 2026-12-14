@@ -46,7 +46,9 @@ cd parkinsons_Motor && uv run pytest     # runs every public task end to end
 ```
 
 Without `make`, run `python scripts/check_setup.py` from the repository root. It works with any
-Python, even before `uv sync`.
+Python, even before `uv sync`. If a calibration CSV cannot be read, the doctor names the file
+and exits with status 1. Check its path and read permissions. In `--json` mode,
+`calibration.unreadable` maps each affected filename to its error and is omitted otherwise.
 
 Common tasks are also available through `make` (run `make help`: `make install`, `make test`,
 `make lint`, `make serve`, …).
