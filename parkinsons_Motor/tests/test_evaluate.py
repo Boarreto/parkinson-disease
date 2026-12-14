@@ -7,6 +7,7 @@ import pytest
 
 from parkinsons_Motor.evaluation.evaluate import (
     TASK_GROUPS,
+    SeedSpecError,
     evaluate,
     expand_tasks,
     main,
@@ -266,3 +267,33 @@ def test_cli_compares_normalized_output_paths(tmp_path, monkeypatch, capsys, no_
 def test_cli_starts_the_evaluation_when_output_paths_differ(tmp_path, no_evaluation):
     with pytest.raises(_EvaluationStarted):
         main(["--out", str(tmp_path / "run"), "--trajectories", str(tmp_path / "run.jsonl")])
+
+
+# ── #330: a seed the evaluator cannot read is refused at the CLI boundary ──
+
+
+@pytest.mark.parametrize("specs", [["abc"], ["4-1"], ["1-"], ["-2"], ["0-3", "x"], ["3.5"]])
+def test_parse_seeds_refuses_unusable_specs(specs):
+    with pytest.raises(SeedSpecError):
+        parse_seeds(specs)
+
+
+def test_parse_seeds_names_the_offending_value():
+    with pytest.raises(SeedSpecError) as caught:
+        parse_seeds(["0-2", "abc"])
+    assert "'abc'" in str(caught.value)
+
+
+def test_parse_seeds_keeps_valid_mixed_input_in_order():
+    assert parse_seeds(["0-2", "5", "1-3"]) == [0, 1, 2, 5, 3]
+
+
+@pytest.mark.parametrize("seeds", ["abc", "4-1"])
+def test_cli_refuses_a_bad_seed_with_status_2(monkeypatch, capsys, seeds):
+    from parkinsons_Motor.evaluation import evaluate as evaluate_module
+
+    monkeypatch.setattr("sys.argv", ["evaluate", "--seeds", seeds])
+    with pytest.raises(SystemExit) as caught:
+        evaluate_module.main()
+    assert caught.value.code == 2
+    assert seeds in capsys.readouterr().err

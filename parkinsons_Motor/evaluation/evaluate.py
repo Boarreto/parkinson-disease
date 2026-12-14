@@ -65,12 +65,31 @@ def expand_tasks(specs: Iterable[str]) -> list[str]:
     return tasks
 
 
+class SeedSpecError(ValueError):
+    """A ``--seeds`` value the evaluator cannot read."""
+
+
 def parse_seeds(specs: Iterable[str]) -> list[int]:
-    """Expand ranges and keep each seed once, in first-seen order."""
+    """Expand ranges and keep each seed once, in first-seen order.
+
+    A seed is a whole number, or a range ``low-high`` of whole numbers where
+    ``low`` is not larger than ``high``. Anything else raises ``SeedSpecError``
+    with the offending value, so the CLI can refuse it instead of printing a
+    traceback or evaluating an empty run.
+    """
     seeds: list[int] = []
     for spec in specs:
         lo, sep, hi = spec.partition("-")
-        seeds.extend(range(int(lo), int(hi) + 1) if sep else [int(lo)])
+        try:
+            low = int(lo)
+            high = int(hi) if sep else low
+        except ValueError:
+            raise SeedSpecError(
+                f"seed {spec!r} is not a whole number or a range like 0-9"
+            ) from None
+        if high < low:
+            raise SeedSpecError(f"seed range {spec!r} runs backwards: {low} is larger than {high}")
+        seeds.extend(range(low, high + 1))
     return list(dict.fromkeys(seeds))
 
 
@@ -207,10 +226,15 @@ def main(argv: Sequence[str] | None = None) -> None:
                     f"--out {args.out} writes; choose another --trajectories path or --out name"
                 )
 
+    try:
+        seeds = parse_seeds(args.seeds)
+    except SeedSpecError as exc:
+        ap.error(str(exc))
+
     report = evaluate(
         args.policies,
         expand_tasks(args.tasks),
-        parse_seeds(args.seeds),
+        seeds,
         patient_profile_id=args.patient_profile,
         trajectories=args.trajectories,
     )
