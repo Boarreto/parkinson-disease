@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import math
 from collections import defaultdict
 from pathlib import Path
 
@@ -21,15 +22,19 @@ def summarize_csv(path: Path) -> None:
     with path.open(newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         for row in reader:
+            if None in row or None in row.values():
+                raise ValueError(f"line {reader.line_num}: row length does not match header")
             for field in ("policy", "task_id", "score", "success"):
                 if row.get(field) is None:
                     raise ValueError(f"line {reader.line_num}: missing {field}")
             try:
                 score = float(row["score"])
+                if not math.isfinite(score):
+                    raise ValueError(f"score must be finite: {row['score']!r}")
                 success = parse_csv_bool(row["success"])
             except ValueError as exc:
                 raise ValueError(f"line {reader.line_num}: {exc}") from exc
-            groups[row["policy"], row["task_id"]].append((score, success))
+            groups[(row["policy"], row["task_id"])].append((score, success))
 
     if not groups:
         print("No episode rows found.")
