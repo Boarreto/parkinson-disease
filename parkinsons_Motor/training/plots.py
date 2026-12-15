@@ -161,6 +161,10 @@ def plot_training_loss(
     ``log_history`` is the list TRL writes after every logging step:
     each row is a dict that may contain ``loss``, ``reward``, ``kl``,
     ``grad_norm``, ``learning_rate`` and a ``step`` key.
+
+    A row whose step or value cannot be converted to a number is skipped
+    as a whole, so the step and value series always stay the same length
+    and the remaining valid rows still plot.
     """
     try:
         import matplotlib.pyplot as plt  # pyright: ignore[reportMissingImports]
@@ -179,10 +183,12 @@ def plot_training_loss(
             if v is None:
                 continue
             try:
-                ys.append(float(v))
-                xs.append(int(row.get("step", i)))
+                x = int(row.get("step", i))
+                y = float(v)
             except (TypeError, ValueError):
                 continue
+            xs.append(x)
+            ys.append(y)
         return xs, ys
 
     fig, axes = plt.subplots(2, 2, figsize=(13, 8))
@@ -364,6 +370,10 @@ def compare_trajectories(
 
     Qualitative before/after behaviour. We extract amplitude / β / tremor / side-effect-load
     from the ``history`` strings written by ``rollout_episode_async``.
+
+    A history line whose fields cannot all be converted to numbers is
+    skipped as a whole, so every series stays the same length and the
+    remaining valid lines still plot.
     """
     try:
         import matplotlib.pyplot as plt  # pyright: ignore[reportMissingImports]
@@ -410,14 +420,18 @@ def compare_trajectories(
             if "step" not in parts:
                 continue
             try:
-                out["step"].append(int(parts["step"]))
-                out["amp"].append(float(parts.get("amp", 0)))
-                out["beta"].append(float(parts.get("beta", 0)))
-                out["tremor"].append(float(parts.get("tremor", 0)))
-                out["se"].append(float(parts.get("se", 0)))
-                out["reward"].append(float(parts.get("r", 0)))
+                parsed = {
+                    "step": int(parts["step"]),
+                    "amp": float(parts.get("amp", 0)),
+                    "beta": float(parts.get("beta", 0)),
+                    "tremor": float(parts.get("tremor", 0)),
+                    "se": float(parts.get("se", 0)),
+                    "reward": float(parts.get("r", 0)),
+                }
             except (TypeError, ValueError):
                 continue
+            for key, value in parsed.items():
+                out[key].append(value)
         out["task_id"] = task_id
         out["seed"] = seed
         out["grader"] = grader
