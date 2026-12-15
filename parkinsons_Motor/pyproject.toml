@@ -97,10 +97,9 @@ filterwarnings = [
 ]
 
 [tool.pyright]
-# Static type checking for the core packages (`make typecheck`, CI job `typecheck`).
-# training/ is left out on purpose: it depends on GPU-only libraries that are not installed here.
-include = ["core", "server", "tasks", "graders", "policies", "evaluation", "gym_env.py"]
-exclude = ["training", "tests", "static", "**/__pycache__", ".venv"]
+# Static type checking for the core and training packages (`make typecheck`, CI job `typecheck`).
+include = ["core", "server", "tasks", "graders", "policies", "evaluation", "training", "gym_env.py"]
+exclude = ["tests", "static", "**/__pycache__", ".venv"]
 typeCheckingMode = "basic"
 pythonVersion = "3.11"
 venvPath = "."
