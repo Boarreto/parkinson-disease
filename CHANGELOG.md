@@ -10,6 +10,8 @@ graders or reported results is called out explicitly.
 
 ### Fixed
 
+- The MkDocs link hook now leaves relative links inside fenced code examples unchanged (#391).
+
 - `scripts/fetch_stats.py` no longer stops the whole report when a provider answers 200 with
   unexpected data: a missing or wrongly typed field, invalid JSON or invalid UTF-8, or `gh`
   traffic JSON of another shape. That field is left empty and the section says
