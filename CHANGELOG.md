@@ -8,6 +8,15 @@ graders or reported results is called out explicitly.
 
 ## [Unreleased]
 
+### Fixed
+
+- `scripts/fetch_stats.py` no longer stops the whole report when a provider answers 200 with
+  unexpected data: a missing or wrongly typed field, invalid JSON or invalid UTF-8, or `gh`
+  traffic JSON of another shape. That field is left empty and the section says
+  `partial (malformed: ...)`, or `unavailable (malformed response)` when nothing in it is usable.
+  Zero counts are kept, and a PyPI total with an unreadable row is left empty instead of too low
+  (#427).
+
 ## [0.2.2] - 2026-12-14
 
 A community release with **47 pull requests from 18 contributors** (`@amirplop`, `@Beehtrix`, `@charanreddy0006`, `@Dash10107`, `@Dheirav`, `@DYYKARE`, `@Eric-Kambire`, `@exitliqllm`, `@flaviomartil`, `@Furox-Art`, `@gulshairdev`, `@Max-WX-Chen`, `@MentalOfCrow`, `@priyanshiranawat15`, `@rishav-raj-genx`, `@veeda241`, `@VirusHacks`, `@YJuDeAd`).
