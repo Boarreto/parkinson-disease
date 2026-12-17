@@ -53,6 +53,12 @@ uv run pytest tests/test_leaderboard.py tests/test_exploit_policies.py
 Commit the regenerated files with the policy. Run the commands from a clean checkout, because
 the results record the commit they came from.
 
+**Leaderboard submission checklist:**
+- [ ] Tune hyperparameters only on held-out seeds (e.g., `100-109`), never on leaderboard seeds `0-9`.
+- [ ] Confirm the policy is non-privileged (`privileged=False`, and no reads of `obs.metadata` or `obs.event_schedule_summary`).
+- [ ] Run `uv run python -m parkinsons_Motor.evaluation.leaderboard --rerun` from a clean checkout.
+- [ ] Run `uv run pytest tests/test_policies.py tests/test_leaderboard.py tests/test_exploit_policies.py` from `parkinsons_Motor/`.
+
 For a policy trained with an RL library, see [RL.md](./RL.md).
 
 ## Add a patient profile
