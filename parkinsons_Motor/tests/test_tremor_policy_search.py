@@ -107,3 +107,39 @@ def test_search_ranks_candidates_and_writes_both_reports(monkeypatch, tmp_path, 
     assert markdown.count("\n| ") == 1 + 12  # header row plus the top 12
     assert markdown.count(f"/{len(public_seeds)} |") == 12  # every table row uses the seed count
     assert "Wrote" in capsys.readouterr().out
+
+
+def test_search_writes_to_custom_output_dir_without_touching_default_outputs(
+    monkeypatch, tmp_path
+) -> None:
+    def fake_run_episode(policy_fn, seed, patient_profile_id=None):
+        amp = policy_fn(SimpleNamespace(target_output=0.0)).dbs_amplitude
+        score = 1.0 - abs(amp - 1.0)
+        return {"score": score, "success": score > 0.9, "patient_profile_id": patient_profile_id}
+
+    monkeypatch.setattr(tps, "run_episode", fake_run_episode)
+    monkeypatch.setattr(tps, "PUBLIC_SEEDS", [0, 1])
+
+    default_files = (tps.JSON_PATH, tps.MD_PATH)
+    before_state = {
+        path: (path.exists(), path.stat().st_mtime_ns if path.exists() else None)
+        for path in default_files
+    }
+
+    custom_dir = tmp_path / "nested" / "search_out"
+    tps.search(output_dir=custom_dir)
+
+    json_file = custom_dir / "tremor_policy_search.json"
+    md_file = custom_dir / "tremor_policy_search.md"
+    assert json_file.is_file()
+    assert md_file.is_file()
+
+    payload = json.loads(json_file.read_text(encoding="utf-8"))
+    assert payload["best_candidate"]["amp"] == 1.0
+    assert md_file.read_text(encoding="utf-8").startswith("# Tremor Policy Search")
+
+    after_state = {
+        path: (path.exists(), path.stat().st_mtime_ns if path.exists() else None)
+        for path in default_files
+    }
+    assert after_state == before_state
