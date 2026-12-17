@@ -193,8 +193,8 @@ def same_output_file(a: Path, b: Path) -> bool:
 def write_report(report: dict[str, Any], out: Path) -> tuple[Path, Path]:
     out.parent.mkdir(parents=True, exist_ok=True)
     json_path, csv_path = report_paths(out)
-    json_path.write_text(json.dumps(report, indent=2) + "\n")
-    with csv_path.open("w", newline="") as fh:
+    json_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    with csv_path.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(report["episodes"])

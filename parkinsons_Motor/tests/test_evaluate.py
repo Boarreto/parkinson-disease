@@ -3,6 +3,7 @@
 import csv
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -116,6 +117,34 @@ def test_markdown_marks_the_oracle(report):
     md = to_markdown(report)
     assert "| reference (oracle) |" in md
     assert "| const_mid |" in md
+
+
+def test_write_report_uses_utf8(tmp_path, monkeypatch):
+    policy = "café, 東京"
+    report = {"episodes": [{"policy": policy}]}
+    encodings = {}
+    original_open = Path.open
+    original_write_text = Path.write_text
+
+    # Check the arguments before pathlib can substitute the platform default.
+    def record_write_text(path, data, *args, **kwargs):
+        encodings[path] = kwargs.get("encoding")
+        return original_write_text(path, data, *args, **kwargs)
+
+    def record_open(path, mode="r", *args, **kwargs):
+        if "w" in mode and path.suffix == ".csv":
+            encodings[path] = kwargs.get("encoding")
+        return original_open(path, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "write_text", record_write_text)
+        patch.setattr(Path, "open", record_open)
+        json_path, csv_path = write_report(report, tmp_path / "synthetic")
+
+    assert encodings == {json_path: "utf-8", csv_path: "utf-8"}
+    assert json.loads(json_path.read_text(encoding="utf-8")) == report
+    with csv_path.open(encoding="utf-8", newline="") as stream:
+        assert [row["policy"] for row in csv.DictReader(stream)] == [policy]
 
 
 def test_files_round_trip(report, tmp_path):
