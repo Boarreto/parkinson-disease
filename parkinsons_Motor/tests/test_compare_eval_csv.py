@@ -1,66 +1,343 @@
-"""Exercise the comparison CLI with synthetic evaluator reports only."""
+"""Offline unit tests for scripts/compare_eval_csv.py."""
 
-import subprocess
+from __future__ import annotations
+
+import csv
+import importlib.util
+import io
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "compare_eval_csv.py"
-HEADER = "policy,privileged,task_id,seed,patient_profile_id,score,success,n_steps,total_reward\n"
-ROW = "a,False,easy,2,p0,0.58,True,36,21.4\n"
+SPEC = importlib.util.spec_from_file_location("compare_eval_csv", SCRIPT)
+assert SPEC is not None and SPEC.loader is not None
+compare_eval_csv = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(compare_eval_csv)
+
+HEADER = "policy,task_id,patient_profile_id,seed,score"
 
 
-def compare(tmp_path: Path, before: str, after: str) -> subprocess.CompletedProcess[str]:
-    paths = [tmp_path / "before.csv", tmp_path / "after.csv"]
-    for path, rows in zip(paths, (before, after), strict=True):
-        path.write_text(HEADER + rows, encoding="utf-8")
-    return subprocess.run(
-        [sys.executable, "-S", str(SCRIPT), *paths], capture_output=True, text=True, check=False
+def _write_csv(path: Path, contents: str) -> Path:
+    path.write_text(contents, encoding="utf-8")
+    return path
+
+
+def test_read_scores_valid_with_extra_columns_and_utf8_bom(tmp_path: Path) -> None:
+    csv_path = tmp_path / "scores.csv"
+    csv_path.write_bytes(
+        (
+            "\ufeffpolicy,task_id,patient_profile_id,seed,score,success\n"
+            "pi_a,easy,p1,0,0.25,true\n"
+            "pi_b,hard,p2,-1,1.50,false\n"
+        ).encode("utf-8")
     )
 
+    scores = compare_eval_csv.read_scores(csv_path)
 
-def test_pairs_by_key_not_position(tmp_path: Path) -> None:
-    other = ROW.replace(",2,", ",10,")
-    result = compare(
-        tmp_path,
-        other + ROW + ROW.replace("p0", "p1"),
-        ROW.replace("0.58", "0.61")
-        + other.replace("0.58", "0.40")
-        + ROW.replace("easy", "hard")
-        + ROW.replace("a,", "b,"),
+    assert scores == {
+        ("pi_a", "easy", "p1", 0): Decimal("0.25"),
+        ("pi_b", "hard", "p2", -1): Decimal("1.50"),
+    }
+
+
+def test_read_scores_header_only_returns_empty_dict(tmp_path: Path) -> None:
+    csv_path = _write_csv(tmp_path / "empty_rows.csv", f"{HEADER}\n")
+    assert compare_eval_csv.read_scores(csv_path) == {}
+
+
+def test_read_scores_duplicate_episode_key_raises(tmp_path: Path) -> None:
+    csv_path = _write_csv(
+        tmp_path / "dup_key.csv",
+        f"{HEADER}\npi_a,easy,p1,1,0.5\npi_a,easy,p1,01,0.7\n",
     )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == [
-        "policy,task_id,patient_profile_id,seed,status,score_after_minus_before",
-        "a,easy,p0,2,matched,0.03",
-        "a,easy,p0,10,matched,-0.18",
-        "a,easy,p1,2,before_only,",
-        "a,hard,p0,2,after_only,",
-        "b,easy,p0,2,after_only,",
+
+    with pytest.raises(ValueError, match="duplicate episode key"):
+        compare_eval_csv.read_scores(csv_path)
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "",
+        "task_id,patient_profile_id,seed,score",
+        "policy,patient_profile_id,seed,score",
+        "policy,task_id,seed,score",
+        "policy,task_id,patient_profile_id,score",
+        "policy,task_id,patient_profile_id,seed",
+    ],
+    ids=[
+        "empty-file",
+        "missing-policy",
+        "missing-task_id",
+        "missing-patient_profile_id",
+        "missing-seed",
+        "missing-score",
+    ],
+)
+def test_read_scores_missing_required_header_raises(tmp_path: Path, header: str) -> None:
+    csv_path = _write_csv(tmp_path / "missing_header.csv", f"{header}\n")
+
+    with pytest.raises(ValueError, match="expected exactly one"):
+        compare_eval_csv.read_scores(csv_path)
+
+
+@pytest.mark.parametrize("field", ["policy", "task_id", "patient_profile_id", "seed", "score"])
+def test_read_scores_duplicate_header_column_raises(tmp_path: Path, field: str) -> None:
+    csv_path = _write_csv(tmp_path / "dup_header.csv", f"{HEADER},{field}\n")
+
+    with pytest.raises(ValueError, match=f"expected exactly one '{field}' column"):
+        compare_eval_csv.read_scores(csv_path)
+
+
+@pytest.mark.parametrize(
+    "row",
+    ["pi_a,easy,p1,1", "pi_a,easy,p1,1,0.5,extra"],
+    ids=["short", "long"],
+)
+def test_read_scores_row_length_mismatch_raises(tmp_path: Path, row: str) -> None:
+    csv_path = _write_csv(tmp_path / "mismatch.csv", f"{HEADER}\n{row}\n")
+
+    with pytest.raises(ValueError, match="row length does not match header"):
+        compare_eval_csv.read_scores(csv_path)
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        " ,easy,p1,1,0.5",
+        "pi_a,,p1,1,0.5",
+        "pi_a,easy,  ,1,0.5",
+        "pi_a,easy,p1,,0.5",
+        "pi_a,easy,p1, ,0.5",
+    ],
+    ids=["empty-policy", "empty-task_id", "empty-patient_profile_id", "empty-seed", "blank-seed"],
+)
+def test_read_scores_empty_episode_key_field_raises(tmp_path: Path, row: str) -> None:
+    csv_path = _write_csv(tmp_path / "empty_key.csv", f"{HEADER}\n{row}\n")
+
+    with pytest.raises(ValueError, match="empty episode key field"):
+        compare_eval_csv.read_scores(csv_path)
+
+
+@pytest.mark.parametrize("seed", ["abc", "1.5", "1e2"])
+def test_read_scores_invalid_seed_raises(tmp_path: Path, seed: str) -> None:
+    csv_path = _write_csv(tmp_path / "bad_seed.csv", f"{HEADER}\npi_a,easy,p1,{seed},0.5\n")
+
+    with pytest.raises(ValueError, match="invalid seed"):
+        compare_eval_csv.read_scores(csv_path)
+
+
+@pytest.mark.parametrize("score", ["", "abc", "1.2.3"])
+def test_read_scores_invalid_score_raises(tmp_path: Path, score: str) -> None:
+    csv_path = _write_csv(tmp_path / "bad_score.csv", f"{HEADER}\npi_a,easy,p1,1,{score}\n")
+
+    with pytest.raises(ValueError, match="invalid score"):
+        compare_eval_csv.read_scores(csv_path)
+
+
+@pytest.mark.parametrize("score", ["nan", "NaN", "inf", "-inf", "Infinity", "-Infinity"])
+def test_read_scores_non_finite_score_raises(tmp_path: Path, score: str) -> None:
+    csv_path = _write_csv(tmp_path / "non_finite.csv", f"{HEADER}\npi_a,easy,p1,1,{score}\n")
+
+    with pytest.raises(ValueError, match="non-finite score"):
+        compare_eval_csv.read_scores(csv_path)
+
+
+def test_read_scores_malformed_csv_raises_csv_error(tmp_path: Path) -> None:
+    csv_path = _write_csv(tmp_path / "malformed.csv", f'{HEADER}\n"unclosed,easy,p1,1,0.5\n')
+
+    with pytest.raises(csv.Error):
+        compare_eval_csv.read_scores(csv_path)
+
+
+def test_main_diff_statuses_and_sorted_ordering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = _write_csv(
+        tmp_path / "before.csv",
+        "\n".join(
+            [
+                HEADER,
+                "pi_b,easy,p1,10,0.5",
+                "pi_a,easy,p1,2,0.1",
+                "pi_a,easy,p1,1,0.8",
+            ]
+        )
+        + "\n",
+    )
+    after = _write_csv(
+        tmp_path / "after.csv",
+        "\n".join(
+            [
+                HEADER,
+                "pi_a,easy,p1,2,0.3",
+                "pi_c,hard,p2,0,0.9",
+                "pi_b,easy,p1,10,0.4",
+            ]
+        )
+        + "\n",
+    )
+    monkeypatch.setattr(sys, "argv", ["compare_eval_csv.py", str(before), str(after)])
+
+    compare_eval_csv.main()
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    rows = list(csv.DictReader(io.StringIO(captured.out)))
+    assert rows == [
+        {
+            "policy": "pi_a",
+            "task_id": "easy",
+            "patient_profile_id": "p1",
+            "seed": "1",
+            "status": "before_only",
+            "score_after_minus_before": "",
+        },
+        {
+            "policy": "pi_a",
+            "task_id": "easy",
+            "patient_profile_id": "p1",
+            "seed": "2",
+            "status": "matched",
+            "score_after_minus_before": "0.2",
+        },
+        {
+            "policy": "pi_b",
+            "task_id": "easy",
+            "patient_profile_id": "p1",
+            "seed": "10",
+            "status": "matched",
+            "score_after_minus_before": "-0.1",
+        },
+        {
+            "policy": "pi_c",
+            "task_id": "hard",
+            "patient_profile_id": "p2",
+            "seed": "0",
+            "status": "after_only",
+            "score_after_minus_before": "",
+        },
     ]
+    statuses = [row["status"] for row in rows]
+    assert statuses.count("matched") == 2
+    assert statuses.count("before_only") == 1
+    assert statuses.count("after_only") == 1
 
 
-@pytest.mark.parametrize("side", ["before", "after"])
-def test_duplicate_rejected_before_output(tmp_path: Path, side: str) -> None:
-    duplicate = ROW + ROW.replace("0.58", "0.60")
-    result = compare(
-        tmp_path, duplicate if side == "before" else ROW, duplicate if side == "after" else ROW
+def test_main_exact_decimal_differences(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = _write_csv(
+        tmp_path / "before.csv",
+        "\n".join(
+            [
+                HEADER,
+                "pi,t,p,1,0.1",
+                "pi,t,p,2,0.3",
+                "pi,t,p,3,0.50",
+            ]
+        )
+        + "\n",
     )
-    assert result.returncode == 2
-    assert result.stdout == ""
-    assert f"{side}.csv:3: duplicate episode key ('a', 'easy', 'p0', 2)" in result.stderr
+    after = _write_csv(
+        tmp_path / "after.csv",
+        "\n".join(
+            [
+                HEADER,
+                "pi,t,p,1,0.3",
+                "pi,t,p,2,0.1",
+                "pi,t,p,3,0.50",
+            ]
+        )
+        + "\n",
+    )
+    monkeypatch.setattr(sys, "argv", ["compare_eval_csv.py", str(before), str(after)])
+
+    compare_eval_csv.main()
+
+    out = capsys.readouterr().out
+    rows = list(csv.DictReader(io.StringIO(out)))
+    assert [row["score_after_minus_before"] for row in rows] == ["0.2", "-0.2", "0.00"]
 
 
-def test_empty_run_has_no_pairs(tmp_path: Path) -> None:
-    result = compare(tmp_path, "", ROW)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines()[1:] == ["a,easy,p0,2,after_only,"]
+@pytest.mark.parametrize("argv", [["compare_eval_csv.py"], ["compare_eval_csv.py", "only_one.csv"]])
+def test_main_missing_cli_args_exits(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", argv)
+
+    with pytest.raises(SystemExit) as exc_info:
+        compare_eval_csv.main()
+
+    assert exc_info.value.code != 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "usage:" in captured.err
 
 
-@pytest.mark.parametrize("bad_score", ["", "oops", "NaN", "Infinity"])
-def test_bad_score_rejected(tmp_path: Path, bad_score: str) -> None:
-    result = compare(tmp_path, ROW, ROW.replace("0.58", bad_score))
-    assert result.returncode == 2
-    assert "after.csv:2:" in result.stderr and "score" in result.stderr
-    assert result.stdout == ""
+def test_main_missing_file_exits_with_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = _write_csv(tmp_path / "before.csv", f"{HEADER}\n")
+    missing = tmp_path / "does_not_exist.csv"
+    monkeypatch.setattr(sys, "argv", ["compare_eval_csv.py", str(before), str(missing)])
+
+    with pytest.raises(SystemExit) as exc_info:
+        compare_eval_csv.main()
+
+    assert exc_info.value.code != 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "does_not_exist.csv" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_main_invalid_utf8_exits_with_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = _write_csv(tmp_path / "before.csv", f"{HEADER}\n")
+    bad_utf8 = tmp_path / "bad_utf8.csv"
+    bad_utf8.write_bytes(b"\xff\xfe\x00invalid")
+    monkeypatch.setattr(sys, "argv", ["compare_eval_csv.py", str(before), str(bad_utf8)])
+
+    with pytest.raises(SystemExit) as exc_info:
+        compare_eval_csv.main()
+
+    assert exc_info.value.code != 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.strip()
+    assert "Traceback" not in captured.err
+
+
+@pytest.mark.parametrize(
+    ("contents", "expected_err"),
+    [
+        (f"{HEADER}\npi,t,p,1,0.1\npi,t,p,1,0.2\n", "duplicate episode key"),
+        (f"{HEADER}\npi,t,p,1,nan\n", "non-finite score"),
+        (f'{HEADER}\n"unclosed,t,p,1,0.1\n', "error:"),
+    ],
+    ids=["duplicate-key", "non-finite", "malformed-csv"],
+)
+def test_main_validation_errors_exit_with_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    contents: str,
+    expected_err: str,
+) -> None:
+    before = _write_csv(tmp_path / "before.csv", f"{HEADER}\n")
+    after = _write_csv(tmp_path / "after.csv", contents)
+    monkeypatch.setattr(sys, "argv", ["compare_eval_csv.py", str(before), str(after)])
+
+    with pytest.raises(SystemExit) as exc_info:
+        compare_eval_csv.main()
+
+    assert exc_info.value.code != 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert expected_err in captured.err
+    assert "Traceback" not in captured.err
