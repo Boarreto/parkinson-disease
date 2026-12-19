@@ -96,6 +96,14 @@ through each, including how to put a policy on the leaderboard.
 ## The test suite
 
 `cd parkinsons_Motor && uv run pytest` (or `make test`) runs the offline test suite.
+From the repository root, pass extra pytest arguments to `make test` with `PYTEST_ARGS`
+(paths are relative to `parkinsons_Motor/`):
+
+```bash
+make test PYTEST_ARGS="tests/test_version.py"
+make test PYTEST_ARGS="-k version -rs"
+```
+
 If a check fails in CI, see the [CI Check Troubleshooting Guide](./docs/CI_TROUBLESHOOTING.md).
 If one fails, this table says what it protects:
 
