@@ -19,6 +19,11 @@ graders or reported results is called out explicitly.
   Zero counts are kept, and a PyPI total with an unreadable row is left empty instead of too low
   (#427).
 
+- `get_window_idx` in `brain_calibrator.py` raises `ValueError("CalibratedBrainState.timeline is
+  empty")` for an empty timeline, where it raised a bare `IndexError`. An index outside a non-empty
+  timeline is still clamped to its first or last window, and `get_window_at` still falls back to a
+  zeroed window. Environment dynamics, graders and published results are not changed (#506).
+
 ## [0.2.2] - 2026-12-14
 
 A community release with **47 pull requests from 18 contributors** (`@amirplop`, `@Beehtrix`, `@charanreddy0006`, `@Dash10107`, `@Dheirav`, `@DYYKARE`, `@Eric-Kambire`, `@exitliqllm`, `@flaviomartil`, `@Furox-Art`, `@gulshairdev`, `@Max-WX-Chen`, `@MentalOfCrow`, `@priyanshiranawat15`, `@rishav-raj-genx`, `@veeda241`, `@VirusHacks`, `@YJuDeAd`).
