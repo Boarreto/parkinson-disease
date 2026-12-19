@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import statistics
+from collections.abc import Sequence
 from pathlib import Path
 
 from parkinsons_Motor.core.models import ParkinsonsMotorAction
@@ -155,5 +157,19 @@ def search(output_dir: Path = OUTPUT_DIR):
     print(json.dumps(candidates[0], indent=2))
 
 
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Run the constant-policy tremor rescue search for the medium task."
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=OUTPUT_DIR,
+        help="Directory where tremor_policy_search.json and tremor_policy_search.md are written.",
+    )
+    args = parser.parse_args(argv)
+    search(output_dir=args.output_dir)
+
+
 if __name__ == "__main__":
-    search()
+    main()

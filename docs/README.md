@@ -66,6 +66,10 @@ Every script in [`scripts/`](../scripts/) and whether it runs offline on CPU:
 | [`summarize_eval_csv.py`](../scripts/summarize_eval_csv.py) | Summarize evaluator CSV episodes by policy and task (run count, mean score, success rate) | Yes (stdlib only) |
 | [`data/downsample_fleming_outputs.py`](../scripts/data/downsample_fleming_outputs.py) | Downsample raw Fleming et al. (2023) force and sEMG CSVs (every 100th row by default) | Yes (stdlib only) |
 
+Evaluation helper CLI example:
+[`parkinsons_Motor/evaluation/tremor_policy_search.py`](../parkinsons_Motor/evaluation/tremor_policy_search.py)
+accepts `--output-dir` (for example, `uv run python -m parkinsons_Motor.evaluation.tremor_policy_search --output-dir outputs/search_custom`).
+
 Saved results and how each was produced: [`outputs/README.md`](../outputs/README.md).
 Figures and how each was produced: [`plots/README.md`](../plots/README.md).
 Data provenance and licensing of the Fleming model data:

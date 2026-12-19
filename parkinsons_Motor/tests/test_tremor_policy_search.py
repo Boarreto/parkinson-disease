@@ -5,6 +5,7 @@ with ``run_episode`` stubbed out, to check how it ranks candidates and what it w
 """
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -143,3 +144,54 @@ def test_search_writes_to_custom_output_dir_without_touching_default_outputs(
         for path in default_files
     }
     assert after_state == before_state
+
+
+def test_main_forwards_output_dir_path(monkeypatch, tmp_path) -> None:
+    calls = []
+
+    def fake_search(output_dir=tps.OUTPUT_DIR):
+        calls.append(output_dir)
+
+    monkeypatch.setattr(tps, "search", fake_search)
+    custom_dir = tmp_path / "cli_out"
+
+    tps.main(["--output-dir", str(custom_dir)])
+
+    assert calls == [custom_dir]
+    assert isinstance(calls[0], Path)
+
+
+def test_main_uses_default_output_dir_when_omitted(monkeypatch) -> None:
+    calls = []
+
+    def fake_search(output_dir=tps.OUTPUT_DIR):
+        calls.append(output_dir)
+
+    monkeypatch.setattr(tps, "search", fake_search)
+
+    tps.main([])
+
+    assert calls == [tps.OUTPUT_DIR]
+    assert isinstance(calls[0], Path)
+
+
+def test_main_help_exits_cleanly_without_calling_search_or_creating_dirs(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    called = False
+
+    def fake_search(output_dir=tps.OUTPUT_DIR):
+        nonlocal called
+        called = True
+
+    missing_dir = tmp_path / "should_not_exist"
+    monkeypatch.setattr(tps, "search", fake_search)
+    monkeypatch.setattr(tps, "OUTPUT_DIR", missing_dir)
+
+    with pytest.raises(SystemExit) as exc_info:
+        tps.main(["--help"])
+
+    assert exc_info.value.code == 0
+    assert not called
+    assert not missing_dir.exists()
+    assert "--output-dir" in capsys.readouterr().out
