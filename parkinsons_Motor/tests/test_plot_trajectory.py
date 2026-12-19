@@ -8,6 +8,7 @@ import pytest
 matplotlib = pytest.importorskip("matplotlib")
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.figure import Figure  # noqa: E402
 
 from parkinsons_Motor.training.trajectory import DBSTrajectory, DBSTrajectoryDataset  # noqa: E402
 
@@ -103,3 +104,56 @@ def test_create_trajectory_figure_populates_labels_legends_and_lines() -> None:
         assert len(ax_dbs.get_lines()[0].get_ydata()) == 6
     finally:
         plt.close(fig)
+
+
+def test_plot_trajectory_closes_figure_on_savefig_oserror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_script_module()
+    traj = _tiny_trajectory(n_steps=6)
+    out_png = tmp_path / "fail.png"
+    err = OSError("controlled savefig failure")
+    seen_figures: list[Figure] = []
+
+    def _fail_savefig(self: Figure, *args, **kwargs) -> None:
+        seen_figures.append(self)
+        raise err
+
+    monkeypatch.setattr(Figure, "savefig", _fail_savefig)
+
+    unrelated_fig = plt.figure()
+    try:
+        before_fignums = set(plt.get_fignums())
+        assert unrelated_fig.number in before_fignums
+
+        with pytest.raises(OSError) as exc_info:
+            mod.plot_trajectory(traj, out_png, synthetic=True)
+
+        assert exc_info.value is err
+        assert len(seen_figures) == 1
+        assert seen_figures[0] is not unrelated_fig
+        assert seen_figures[0].number not in plt.get_fignums()
+        assert set(plt.get_fignums()) == before_fignums
+        assert plt.fignum_exists(unrelated_fig.number)
+    finally:
+        plt.close(unrelated_fig)
+
+
+def test_plot_trajectory_closes_own_figure_on_success(tmp_path: Path) -> None:
+    mod = _load_script_module()
+    traj = _tiny_trajectory(n_steps=6)
+    out_png = tmp_path / "ok.png"
+
+    unrelated_fig = plt.figure()
+    try:
+        before_fignums = set(plt.get_fignums())
+        assert unrelated_fig.number in before_fignums
+
+        saved = mod.plot_trajectory(traj, out_png, synthetic=True)
+
+        assert saved == out_png
+        assert out_png.is_file()
+        assert set(plt.get_fignums()) == before_fignums
+        assert plt.fignum_exists(unrelated_fig.number)
+    finally:
+        plt.close(unrelated_fig)
