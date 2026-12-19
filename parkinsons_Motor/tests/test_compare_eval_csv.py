@@ -263,6 +263,59 @@ def test_main_exact_decimal_differences(
     assert [row["score_after_minus_before"] for row in rows] == ["0.2", "-0.2", "0.00"]
 
 
+def test_main_handles_quoting_unicode_multiline_and_reordered_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    header = ["policy", "task_id", "patient_profile_id", "seed", "score"]
+    quoted_policy = 'pi,"αβγ"'
+    quoted_task = "task, café"
+    quoted_patient = 'patient "01"'
+    multiline_policy = "pi_multi"
+    multiline_task = "line1\nline2"
+    cjk_patient = "p_東京"
+
+    before = tmp_path / "before_quoted.csv"
+    with before.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(header)
+        writer.writerow([multiline_policy, multiline_task, cjk_patient, "2", "1.10"])
+        writer.writerow([quoted_policy, quoted_task, quoted_patient, "1", "0.25"])
+
+    after = tmp_path / "after_quoted.csv"
+    with after.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(header)
+        # Reordered relative to baseline to verify key-based pairing.
+        writer.writerow([quoted_policy, quoted_task, quoted_patient, "1", "0.75"])
+        writer.writerow([multiline_policy, multiline_task, cjk_patient, "2", "0.60"])
+
+    monkeypatch.setattr(sys, "argv", ["compare_eval_csv.py", str(before), str(after)])
+
+    compare_eval_csv.main()
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    rows = list(csv.DictReader(io.StringIO(captured.out, newline="")))
+    assert rows == [
+        {
+            "policy": quoted_policy,
+            "task_id": quoted_task,
+            "patient_profile_id": quoted_patient,
+            "seed": "1",
+            "status": "matched",
+            "score_after_minus_before": "0.50",
+        },
+        {
+            "policy": multiline_policy,
+            "task_id": multiline_task,
+            "patient_profile_id": cjk_patient,
+            "seed": "2",
+            "status": "matched",
+            "score_after_minus_before": "-0.50",
+        },
+    ]
+
+
 @pytest.mark.parametrize("argv", [["compare_eval_csv.py"], ["compare_eval_csv.py", "only_one.csv"]])
 def test_main_missing_cli_args_exits(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import importlib.util
 import sys
 from pathlib import Path
@@ -65,6 +66,30 @@ def test_summarize_csv_groups_and_averages(
         "grpo         | task_a   | runs=1 | mean_score=0.750 | success=1/1 (100%)",
         "grpo         | task_b   | runs=2 | mean_score=0.750 | success=1/2 (50%)",
     ]
+
+
+def test_summarize_csv_groups_quoted_unicode_and_multiline_records(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    quoted_policy = 'pi,"α"'
+    quoted_task = "t, café"
+    cjk_policy = "p_東京"
+
+    csv_file = tmp_path / "eval_quoted.csv"
+    with csv_file.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["policy", "task_id", "score", "success", "notes"])
+        writer.writerow([cjk_policy, "reach", "0.8", "true", "single line"])
+        writer.writerow([quoted_policy, quoted_task, "0.2", "true", "note line 1\nnote line 2"])
+        writer.writerow([quoted_policy, quoted_task, "0.6", "false", 'quoted "note", ok'])
+
+    summarize_eval_csv.summarize_csv(csv_file)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == (
+        f"{cjk_policy:12s} | {'reach':8s} | runs=1 | mean_score=0.800 | success=1/1 (100%)\n"
+        f"{quoted_policy:12s} | {quoted_task:8s} | runs=2 | mean_score=0.400 | success=1/2 (50%)\n"
+    )
 
 
 @pytest.mark.parametrize(
