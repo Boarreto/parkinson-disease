@@ -194,6 +194,84 @@ def test_save_dir_into_an_existing_directory_leaves_it_untouched_on_a_bad_id(tmp
     assert (out / "keep.json").read_text(encoding="utf-8") == "existing"
 
 
+def test_a_recorded_step_keeps_its_values_when_the_caller_mutates_nested_data():
+    action = {"dbs_amplitude": 1.0, "extra": {"pulses": [1, 2]}}
+    observation = {"beta_arv": 0.5, "metadata": {"values": [1]}, "trace": [[0.1], [0.2]]}
+    traj = DBSTrajectory(episode_id="snapshot", task_id="easy")
+    traj.add_step(action, observation, reward=0.25, done=False)
+
+    observation["metadata"]["values"][0] = 99
+    observation["metadata"]["added"] = True
+    observation["trace"][1].append(0.3)
+    action["extra"]["pulses"].clear()
+
+    step = traj.steps[0]
+    assert step.observation == {
+        "beta_arv": 0.5,
+        "metadata": {"values": [1]},
+        "trace": [[0.1], [0.2]],
+    }
+    assert step.action == {"dbs_amplitude": 1.0, "extra": {"pulses": [1, 2]}}
+
+
+def test_steps_recorded_from_reused_containers_stay_independent_through_a_round_trip(tmp_path):
+    observation = {"metadata": {"values": [1]}, "grader_score": 0.0}
+    action = {"dbs_amplitude": 1.0, "history": [1.0]}
+    traj = DBSTrajectory(episode_id="reused", task_id="easy", seed=3)
+    traj.add_step(action, observation, reward=0.5, done=False)
+
+    # The caller reuses the same containers for the next step.
+    observation["metadata"]["values"].append(2)
+    observation["grader_score"] = 0.75
+    observation["episode_success"] = True
+    action["dbs_amplitude"] = 2.0
+    action["history"].append(2.0)
+    traj.add_step(action, observation, reward=1.0, done=True)
+
+    def check(t):
+        first, second = t.steps
+        assert first.observation == {"metadata": {"values": [1]}, "grader_score": 0.0}
+        assert first.action == {"dbs_amplitude": 1.0, "history": [1.0]}
+        assert second.observation["metadata"] == {"values": [1, 2]}
+        assert second.action == {"dbs_amplitude": 2.0, "history": [1.0, 2.0]}
+        assert first.observation["metadata"] is not second.observation["metadata"]
+        assert t.total_reward == pytest.approx(1.5)
+        assert t.grader_score == pytest.approx(0.75)
+        assert t.success is True
+
+    check(traj)
+    path = tmp_path / "reused.json"
+    traj.save(path)
+    check(DBSTrajectory.load(path))
+    DBSTrajectoryDataset([traj]).save_jsonl(tmp_path / "reused.jsonl")
+    check(DBSTrajectoryDataset.load_jsonl(tmp_path / "reused.jsonl")[0])
+
+
+def test_snapshots_keep_scalar_values_and_tuple_shapes():
+    observation = {"name": "easy", "flag": True, "missing": None, "pair": (1, [2])}
+    traj = DBSTrajectory(episode_id="scalars", task_id="easy")
+    traj.add_step({"dbs_amplitude": 1}, observation, reward=0, done=False)
+    observation["pair"][1].append(3)
+    stored = traj.steps[0].observation
+    assert stored == {"name": "easy", "flag": True, "missing": None, "pair": (1, [2])}
+    assert traj.steps[0].action == {"dbs_amplitude": 1}
+
+
+def test_snapshot_supports_nested_json_values_beyond_the_recursion_limit():
+    nested = {"value": 1}
+    for _ in range(1_200):
+        nested = [nested]
+
+    traj = DBSTrajectory(episode_id="deep", task_id="easy")
+    traj.add_step({}, {"nested": nested}, reward=0, done=False)
+
+    nested[0] = "changed"
+    saved = traj.steps[0].observation["nested"]
+    for _ in range(1_200):
+        saved = saved[0]
+    assert saved == {"value": 1}
+
+
 def test_jsonl_round_trip_empty_trajectory_preserves_all_fields(tmp_path):
     traj = DBSTrajectory(
         episode_id="empty-ep-1",

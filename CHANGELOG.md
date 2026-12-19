@@ -61,6 +61,10 @@ A community release with **47 pull requests from 18 contributors** (`@amirplop`,
   `--seeds` values with exit status 2 (#500 @Beehtrix).
 
 ### Fixed
+- `DBSTrajectory.add_step()` stores snapshots of the action and observation, nested
+  dictionaries and lists included. Before, it copied only the outer dictionaries, so changing a
+  caller's nested list after recording, or reusing the same containers for the next step,
+  rewrote an earlier step before it was saved. The file schema is unchanged (#460).
 - `make doctor` reports unreadable calibration CSVs instead of aborting (#499 @exitliqllm).
 - Trajectory directories are validated before loading (#477 @priyanshiranawat15).
 - Training dashboards validate required episode-log columns (#418 @YJuDeAd).
