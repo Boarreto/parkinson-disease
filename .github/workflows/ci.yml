@@ -100,10 +100,10 @@ jobs:
           cache-dependency-glob: parkinsons_Motor/uv.lock
       - name: Install (locked, with analysis)
         run: uv sync --locked --extra dev --extra analysis
-      - name: Run training plot tests
+      - name: Run plot tests
         env:
           MPLBACKEND: Agg
-        run: uv run pytest -v -rs tests/test_training_plots.py
+        run: uv run pytest -v -rs tests/test_training_plots.py tests/test_plot_trajectory.py
 
   docker:
     name: Docker image (Hugging Face Space)
