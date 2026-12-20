@@ -264,3 +264,54 @@ def test_extra_column_with_optional_bom(
     assert capsys.readouterr().out.strip() == (
         "grpo         | task_a   | runs=1 | mean_score=0.750 | success=1/1 (100%)"
     )
+
+
+def test_summarize_csv_rejects_malformed_quote_with_location_and_no_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    csv_file = tmp_path / "malformed_quote.csv"
+    csv_file.write_text(
+        'policy,task_id,score,success\nb,easy,0.8,true\na,easy,0.2,"true\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"malformed_quote\.csv:2: unexpected end of data"):
+        summarize_eval_csv.summarize_csv(csv_file)
+
+    assert capsys.readouterr().out == ""
+
+
+def test_main_rejects_malformed_quote_without_partial_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    csv_file = tmp_path / "malformed_quote.csv"
+    csv_file.write_text(
+        'policy,task_id,score,success\nb,easy,0.8,true\na,easy,0.2,"true\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "argv", ["summarize_eval_csv.py", str(csv_file)])
+
+    with pytest.raises(SystemExit) as exc_info:
+        summarize_eval_csv.main()
+
+    captured = capsys.readouterr()
+    assert exc_info.value.code == 2
+    assert captured.out == ""
+    assert f"{csv_file}:2: unexpected end of data" in captured.err
+
+
+def test_summarize_csv_accepts_correctly_quoted_valid_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    csv_file = tmp_path / "quoted_valid.csv"
+    csv_file.write_text(
+        'policy,task_id,score,success\n"a",easy,0.2,"true"\n',
+        encoding="utf-8",
+    )
+
+    summarize_eval_csv.summarize_csv(csv_file)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.strip() == (
+        "a            | easy     | runs=1 | mean_score=0.200 | success=1/1 (100%)"
+    )

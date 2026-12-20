@@ -67,3 +67,25 @@ def test_row_length_mismatch_is_rejected(tmp_path: Path, row: str) -> None:
     assert "line 2: row length does not match header" in result.stderr
     assert "Traceback" not in result.stderr
     assert not result.stdout
+
+
+def test_malformed_quote_is_rejected_without_partial_results(tmp_path: Path) -> None:
+    result = run_summary(
+        tmp_path,
+        'policy,task_id,score,success\nb,easy,0.8,true\na,easy,0.2,"true\n',
+    )
+    assert result.returncode != 0
+    assert f"{tmp_path / 'episodes.csv'}:2: unexpected end of data" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert not result.stdout
+
+
+def test_correctly_quoted_row_succeeds(tmp_path: Path) -> None:
+    result = run_summary(
+        tmp_path,
+        'policy,task_id,score,success\n"a",easy,0.2,"true"\n',
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == (
+        "a            | easy     | runs=1 | mean_score=0.200 | success=1/1 (100%)"
+    )
