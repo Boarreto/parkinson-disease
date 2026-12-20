@@ -417,3 +417,79 @@ def test_cli_rejects_trajectories_that_are_a_hard_link_to_a_report_file(
     assert exc.value.code == 2
     assert "run.csv" in capsys.readouterr().err
     assert report.read_text() == "keep me\n"
+
+
+# ── #585: registry-based task group expansion, deduplication and error handling ──
+
+
+@pytest.mark.parametrize("group", ["public", "expert", "all"])
+def test_expand_tasks_groups_follow_canonical_registry_order(group):
+    canonical = [key for key, task in TASK_REGISTRY.items() if key == task.task_id]
+    expected = {
+        "public": [t for t in canonical if TASK_REGISTRY[t].difficulty != "expert"],
+        "expert": [t for t in canonical if TASK_REGISTRY[t].difficulty == "expert"],
+        "all": canonical,
+    }[group]
+
+    assert expand_tasks([group]) == expected
+    assert expand_tasks([group]) == TASK_GROUPS[group]
+
+
+def test_expand_tasks_deduplicates_groups_and_explicit_ids_in_first_seen_order():
+    first_pub, last_pub = TASK_GROUPS["public"][0], TASK_GROUPS["public"][-1]
+    first_exp = TASK_GROUPS["expert"][0]
+
+    assert expand_tasks([last_pub, "public", first_pub, first_exp, first_exp]) == [
+        last_pub,
+        *(t for t in TASK_GROUPS["public"] if t != last_pub),
+        first_exp,
+    ]
+    assert expand_tasks([first_exp, "public", "expert", last_pub]) == [
+        first_exp,
+        *TASK_GROUPS["public"],
+        *(t for t in TASK_GROUPS["expert"] if t != first_exp),
+    ]
+    assert expand_tasks(["expert", "all", first_exp]) == [
+        *TASK_GROUPS["expert"],
+        *TASK_GROUPS["public"],
+    ]
+
+
+def test_cli_passes_deduplicated_tasks_in_first_seen_order(monkeypatch):
+    from parkinsons_Motor.evaluation import evaluate as evaluate_module
+
+    calls = []
+
+    def record_tasks(policies, tasks, seeds, **kwargs):
+        calls.append(tasks)
+        return {}
+
+    first_pub, last_pub = TASK_GROUPS["public"][0], TASK_GROUPS["public"][-1]
+    first_exp = TASK_GROUPS["expert"][0]
+    monkeypatch.setattr(evaluate_module, "evaluate", record_tasks)
+    monkeypatch.setattr(evaluate_module, "to_markdown", lambda report: "")
+
+    main(["--tasks", last_pub, "public", first_exp, first_pub, first_exp])
+
+    assert calls == [
+        [
+            last_pub,
+            *(t for t in TASK_GROUPS["public"] if t != last_pub),
+            first_exp,
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    "task_args",
+    [
+        ["unknown_task_id"],
+        ["public", "unknown_task_id"],
+    ],
+)
+def test_cli_rejects_unknown_task_without_starting_evaluation(capsys, no_evaluation, task_args):
+    with pytest.raises(SystemExit) as exc:
+        main(["--tasks", *task_args])
+
+    assert exc.value.code == 2
+    assert "unknown task 'unknown_task_id'" in capsys.readouterr().err
