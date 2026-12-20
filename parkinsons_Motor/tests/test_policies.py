@@ -100,6 +100,53 @@ def test_pid_moves_at_most_0_15_ma_per_step_and_resets_cleanly():
     assert first.score == second.score
 
 
+class _ForbiddenFieldsProxy:
+    """Observation proxy that fails if a policy reads privileged fields (#515)."""
+
+    def __init__(self, obs):
+        self._obs = obs
+
+    @property
+    def metadata(self):
+        raise AssertionError("PIDPolicy must not read obs.metadata")
+
+    @property
+    def task_id(self):
+        raise AssertionError("PIDPolicy must not read obs.task_id")
+
+    @property
+    def event_schedule_summary(self):
+        raise AssertionError("PIDPolicy must not read obs.event_schedule_summary")
+
+    def __getattr__(self, name):
+        return getattr(self._obs, name)
+
+
+def test_pid_never_reads_privileged_observation_fields():
+    from parkinsons_Motor.core.models import ParkinsonsMotorAction
+    from parkinsons_Motor.server.parkinsons_Motor_environment import ParkinsonsMotorEnvironment
+
+    env, policy = ParkinsonsMotorEnvironment(), make_policy("pid")
+    obs = env.reset(task_id="hard", seed=0)
+    policy.reset("hard", 0)
+
+    # Guard the proxy itself against silently delegating the forbidden attributes.
+    probe = _ForbiddenFieldsProxy(obs)
+    for field in ("metadata", "task_id", "event_schedule_summary"):
+        with pytest.raises(AssertionError, match=field):
+            getattr(probe, field)
+
+    steps = 0
+    while not obs.done and steps < 20:
+        action = policy.act(_ForbiddenFieldsProxy(obs))
+        assert isinstance(action, ParkinsonsMotorAction)
+        assert policy.min_amp <= action.dbs_amplitude <= policy.max_amp
+        assert -1.0 <= action.motor_command <= 1.0
+        obs = env.step(action)
+        steps += 1
+    assert steps > 0
+
+
 class _RecordingPolicy:
     """A stateful-controller stand-in that records every call it receives (#486)."""
 
