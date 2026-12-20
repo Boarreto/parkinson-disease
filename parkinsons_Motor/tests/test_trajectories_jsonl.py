@@ -482,3 +482,23 @@ def test_save_jsonl_overwrite_and_append_behavior(tmp_path):
 
     DBSTrajectoryDataset([t4]).save_jsonl(path, append=False)
     assert [t.episode_id for t in DBSTrajectoryDataset.load_jsonl(path)] == ["ep-4"]
+
+
+def test_synthetic_one_step_jsonl_example(tmp_path):
+    """Mirror the standard-library example in docs/EXTENDING.md using synthetic data only."""
+    traj = DBSTrajectory(episode_id="synthetic-demo-1", task_id="easy", seed=0, policy="heuristic")
+    traj.add_step(
+        action={"dbs_amplitude": 1.2, "dbs_pulse_width": 0.1, "dbs_frequency": 130.0},
+        observation={"beta_arv": 0.35, "tremor_arv": 0.12},
+        reward=0.5,
+        done=True,
+    )
+
+    path = tmp_path / "trajectory.jsonl"
+    DBSTrajectoryDataset([traj]).save_jsonl(path)
+    loaded = DBSTrajectoryDataset.load_jsonl(path)[0]
+
+    assert loaded.episode_id == "synthetic-demo-1"
+    assert loaded.n_steps == 1
+    assert loaded.steps[0].reward == pytest.approx(0.5)
+    assert loaded.steps[0].observation["beta_arv"] == pytest.approx(0.35)

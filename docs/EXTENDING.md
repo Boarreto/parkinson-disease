@@ -130,6 +130,38 @@ the repository stays clean. Pass `--trajectory <path.jsonl> --output <plot.png>`
 [STATE_ACTION_SPACE.md](./STATE_ACTION_SPACE.md) for signal definitions and
 [TUTORIAL.md](./TUTORIAL.md) if you have not yet run your first controller.
 
+### Without Matplotlib (standard library only)
+
+If you only need to save and inspect a trajectory without installing the `analysis` extra
+(Matplotlib), use `tempfile.TemporaryDirectory` and `pathlib.Path` with `DBSTrajectory` and
+`DBSTrajectoryDataset`. This example uses synthetic data only and does not load any calibration
+files:
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from parkinsons_Motor.training.trajectory import DBSTrajectory, DBSTrajectoryDataset
+
+traj = DBSTrajectory(episode_id="synthetic-demo-1", task_id="easy", seed=0, policy="heuristic")
+traj.add_step(
+    action={"dbs_amplitude": 1.2, "dbs_pulse_width": 0.1, "dbs_frequency": 130.0},
+    observation={"beta_arv": 0.35, "tremor_arv": 0.12},
+    reward=0.5,
+    done=True,
+)
+
+with TemporaryDirectory() as tmpdir:
+    path = Path(tmpdir) / "trajectory.jsonl"
+    DBSTrajectoryDataset([traj]).save_jsonl(path)
+    loaded = DBSTrajectoryDataset.load_jsonl(path)[0]
+
+print(f"episode_id: {loaded.episode_id}")
+print(f"n_steps: {loaded.n_steps}")
+print(f"reward: {loaded.steps[0].reward}")
+print(f"beta_arv: {loaded.steps[0].observation['beta_arv']}")
+```
+
 ## Changing existing dynamics, rewards or graders
 
 That changes published numbers. Follow "Changes that affect results" in
