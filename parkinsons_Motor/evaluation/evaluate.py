@@ -149,6 +149,17 @@ def evaluate(
     }
 
 
+def _escape_markdown_cell(text: str) -> str:
+    """Escape Markdown table separators and normalize line breaks for display."""
+    return (
+        text.replace("\\", "\\\\")
+        .replace("|", "\\|")
+        .replace("\r\n", " ")
+        .replace("\n", " ")
+        .replace("\r", " ")
+    )
+
+
 def to_markdown(report: dict[str, Any]) -> str:
     tasks = report["config"]["tasks"]
     lines = [
@@ -158,7 +169,8 @@ def to_markdown(report: dict[str, Any]) -> str:
         "|---" * (len(tasks) + 1) + "|",
     ]
     for name, res in report["results"].items():
-        label = f"{name} (oracle)" if res["privileged"] else name
+        escaped_name = _escape_markdown_cell(name)
+        label = f"{escaped_name} (oracle)" if res["privileged"] else escaped_name
         cells = [
             f"{s['mean']:.3f} [{s['ci95_low']:.3f}, {s['ci95_high']:.3f}], {s['success_rate']:.0%}"
             for s in (res["tasks"][t] for t in tasks)

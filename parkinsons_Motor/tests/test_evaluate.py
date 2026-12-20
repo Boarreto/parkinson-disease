@@ -119,6 +119,64 @@ def test_markdown_marks_the_oracle(report):
     assert "| const_mid |" in md
 
 
+def _split_unescaped_pipes(row: str) -> list[str]:
+    """Split a Markdown table row on pipes not escaped by an odd run of backslashes."""
+    parts: list[str] = []
+    start = 0
+    i = 0
+    while i < len(row):
+        if row[i] == "\\":
+            i += 2
+            continue
+        if row[i] == "|":
+            parts.append(row[start:i])
+            start = i + 1
+        i += 1
+    parts.append(row[start:])
+    return parts
+
+
+def test_markdown_escapes_policy_names_without_mutating_report():
+    policy_names = [
+        ("baseline", False, "baseline"),
+        ("demo|variant", False, r"demo\|variant"),
+        (r"path\policy", False, r"path\\policy"),
+        (r"a\|b", False, r"a\\\|b"),
+        ("line1\nline2", False, "line1 line2"),
+        ("win\r\nrow", False, "win row"),
+        ("oracle|priv\nname", True, r"oracle\|priv name (oracle)"),
+    ]
+    summary = {"mean": 0.5, "ci95_low": 0.25, "ci95_high": 0.75, "success_rate": 0.5}
+    raw_names = [name for name, _, _ in policy_names]
+    report = {
+        "config": {"policies": list(raw_names), "tasks": ["easy", "medium"], "seeds": [0, 1]},
+        "results": {
+            name: {"privileged": privileged, "tasks": {"easy": summary, "medium": summary}}
+            for name, privileged, _ in policy_names
+        },
+        "episodes": [{"policy": name} for name in raw_names],
+    }
+
+    md = to_markdown(report)
+    lines = md.splitlines()
+    # Header summary line, blank line, table header, separator, one row per policy.
+    assert len(lines) == 4 + len(policy_names)
+    table_rows = lines[2:]
+    column_counts = [len(_split_unescaped_pipes(row)) for row in table_rows]
+    # Leading/trailing pipes give len(tasks) + 3 segments (Policy + 2 tasks).
+    assert column_counts == [5] * len(table_rows)
+
+    expected_numeric = "0.500 [0.250, 0.750], 50%"
+    for row, (_, _, expected_label) in zip(table_rows[2:], policy_names, strict=True):
+        cells = [cell.strip() for cell in _split_unescaped_pipes(row)[1:-1]]
+        assert cells == [expected_label, expected_numeric, expected_numeric]
+
+    # Raw policy identifiers remain untouched in the report dict (JSON/CSV representation).
+    assert report["config"]["policies"] == raw_names
+    assert list(report["results"]) == raw_names
+    assert [ep["policy"] for ep in report["episodes"]] == raw_names
+
+
 def test_write_report_uses_utf8(tmp_path, monkeypatch):
     policy = "café, 東京"
     report = {"episodes": [{"policy": policy}]}
