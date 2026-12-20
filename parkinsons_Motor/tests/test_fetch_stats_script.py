@@ -53,6 +53,35 @@ SAMPLE_STATS = {
 }
 
 
+@pytest.mark.parametrize(("count", "display"), [(0, "0"), (None, "—")])
+def test_zero_and_unavailable_counts_in_all_formats(monkeypatch, capsys, count, display) -> None:
+    for provider in ("pypi", "github", "hf_space", "hf_model"):
+        data = SAMPLE_STATS[provider].copy()
+        if provider == "pypi":
+            data["total_no_mirrors"] = count
+        elif provider == "github":
+            data["stars"] = count
+        monkeypatch.setattr(fetch_stats, f"fetch_{provider}", Mock(return_value=data))
+
+    assert fetch_stats.main(["--json"]) == 0
+    stats = json.loads(capsys.readouterr().out)
+    for value in (stats["pypi"]["total_no_mirrors"], stats["github"]["stars"]):
+        if count is None:
+            assert value is None
+        else:
+            assert type(value) is int and value == 0
+
+    assert fetch_stats.main([]) == 0
+    text = capsys.readouterr().out
+    assert f"month: 320 | total: {display}\n" in text
+    assert f"stars: {display} | forks: 13" in text
+
+    assert fetch_stats.main(["--markdown"]) == 0
+    markdown = capsys.readouterr().out
+    assert f"| 320 | {display} | ok |" in markdown
+    assert f"**Stars:** {display} · **Forks:** 13" in markdown
+
+
 @pytest.mark.parametrize(
     "views_error",
     [
