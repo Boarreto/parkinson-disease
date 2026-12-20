@@ -86,3 +86,68 @@ A duplicate key in either file stops the comparison and identifies the file, lin
 
 This is a descriptive comparison only. It does not test statistical significance or prove
 that a policy improved.
+
+## Privileged policy names in Markdown vs. JSON/CSV
+
+The evaluator prints ` (oracle)` after a privileged policy name in the Markdown table
+for human readers, while JSON and CSV keep the raw policy name and the privileged flag in
+separate fields. Treat `reference` strictly as a privileged oracle reference, not a
+deployable controller.
+
+For **synthetic** illustration only, a privileged `reference` policy on `easy` looks like:
+
+Markdown (`to_markdown`):
+
+```markdown
+Seeds: [0]. Mean score [95% CI], success rate.
+
+| Policy | easy |
+|---|---|
+| reference (oracle) | 0.850 [0.850, 0.850], 100% |
+```
+
+JSON (`results` and `episodes`):
+
+```json
+{
+  "results": {
+    "reference": {
+      "privileged": true,
+      "tasks": {
+        "easy": {
+          "mean": 0.85,
+          "ci95_low": 0.85,
+          "ci95_high": 0.85,
+          "success_rate": 1.0
+        }
+      }
+    }
+  },
+  "episodes": [
+    {
+      "policy": "reference",
+      "privileged": true,
+      "task_id": "easy",
+      "seed": 0,
+      "patient_profile_id": "p0",
+      "score": 0.85,
+      "success": true,
+      "n_steps": 36,
+      "total_reward": 30.2
+    }
+  ]
+}
+```
+
+CSV (`<out>.csv`):
+
+```csv
+policy,privileged,task_id,seed,patient_profile_id,score,success,n_steps,total_reward
+reference,True,easy,0,p0,0.850,True,36,30.2
+```
+
+When summarizing or comparing CSV files, match on the raw `policy` name (`reference`)
+and filter on `privileged` separately rather than looking for `reference (oracle)`.
+
+For details on the oracle baseline, simulator scope, and grader weights, see
+[LIMITATIONS.md](./LIMITATIONS.md) and [REWARD_DESIGN.md](./REWARD_DESIGN.md).
