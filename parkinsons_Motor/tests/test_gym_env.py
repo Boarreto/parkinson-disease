@@ -201,6 +201,47 @@ def test_rescaled_actions_map_onto_the_bounds():
     assert out_of_range.dbs_amplitude == 0.0 and out_of_range.dbs_frequency == 185.0
 
 
+@pytest.mark.parametrize(
+    ("vector", "rescaled", "expected"),
+    [
+        ([-1.0, 0.0, 0.06, 60.0], False, (-1.0, 0.0, 0.06, 60.0)),
+        ([1.0, 5.0, 0.20, 185.0], False, (1.0, 5.0, 0.20, 185.0)),
+        (
+            np.array([-1.0, 0.0, 0.06, 60.0], dtype=np.float32),
+            False,
+            (-1.0, 0.0, 0.06, 60.0),
+        ),
+        (
+            np.array([1.0, 5.0, 0.20, 185.0], dtype=np.float32),
+            False,
+            (1.0, 5.0, 0.20, 185.0),
+        ),
+        ([-1.0, -1.0, -1.0, -1.0], True, (-1.0, 0.0, 0.06, 60.0)),
+        ([1.0, 1.0, 1.0, 1.0], True, (1.0, 5.0, 0.20, 185.0)),
+        (np.full(4, -1.0, dtype=np.float32), True, (-1.0, 0.0, 0.06, 60.0)),
+        (np.full(4, 1.0, dtype=np.float32), True, (1.0, 5.0, 0.20, 185.0)),
+    ],
+    ids=[
+        "unscaled-low",
+        "unscaled-high",
+        "unscaled-low-float32",
+        "unscaled-high-float32",
+        "rescaled-low",
+        "rescaled-high",
+        "rescaled-low-float32",
+        "rescaled-high-float32",
+    ],
+)
+def test_action_bounds_map_exactly_to_physical_endpoints(vector, rescaled, expected):
+    action = gym_env.to_action(vector, rescaled=rescaled)
+    assert (
+        action.motor_command,
+        action.dbs_amplitude,
+        action.dbs_pulse_width,
+        action.dbs_frequency,
+    ) == expected
+
+
 # Each of these used to be accepted silently or to fail with a message about NumPy or pydantic and not
 # about the action. The first two are the dangerous ones: broadcasting turned them into four controls.
 MALFORMED_ACTIONS = {
