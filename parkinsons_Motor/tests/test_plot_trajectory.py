@@ -157,3 +157,159 @@ def test_plot_trajectory_closes_own_figure_on_success(tmp_path: Path) -> None:
         assert plt.fignum_exists(unrelated_fig.number)
     finally:
         plt.close(unrelated_fig)
+
+
+def test_create_trajectory_figure_prefers_applied_over_requested_amplitude() -> None:
+    mod = _load_script_module()
+    requested = [2.0, 2.5, 3.0]
+    applied = [0.25, 0.75, 1.5]
+    traj = DBSTrajectory(
+        episode_id="applied-pref-ep",
+        task_id="easy",
+        seed=0,
+        policy="synthetic_test",
+        metadata={"synthetic": True},
+    )
+    for step, (req_amp, app_amp) in enumerate(zip(requested, applied)):
+        traj.add_step(
+            action={
+                "motor_command": 0.0,
+                "dbs_amplitude": req_amp,
+                "dbs_pulse_width": 0.10,
+                "dbs_frequency": 130.0,
+            },
+            observation={
+                "beta_arv": 0.5,
+                "tremor_arv": 0.3,
+                "dbs_amplitude_ma": app_amp,
+            },
+            reward=0.1,
+            done=(step == len(applied) - 1),
+        )
+
+    fig = mod.create_trajectory_figure(traj, synthetic=True)
+    try:
+        _, ax_dbs = fig.axes
+        dbs_line = ax_dbs.get_lines()[0]
+        assert list(dbs_line.get_ydata()) == applied
+        assert list(dbs_line.get_xdata()) == [0, 1, 2]
+    finally:
+        plt.close(fig)
+
+
+def test_create_trajectory_figure_falls_back_to_action_amplitude() -> None:
+    mod = _load_script_module()
+    requested = [1.25, 2.5, 0.75]
+    traj = DBSTrajectory(
+        episode_id="action-fallback-ep",
+        task_id="easy",
+        seed=0,
+        policy="synthetic_test",
+        metadata={"synthetic": True},
+    )
+    for step, req_amp in enumerate(requested):
+        traj.add_step(
+            action={
+                "motor_command": 0.0,
+                "dbs_amplitude": req_amp,
+                "dbs_pulse_width": 0.10,
+                "dbs_frequency": 130.0,
+            },
+            observation={
+                "beta_arv": 0.5,
+                "tremor_arv": 0.3,
+            },
+            reward=0.1,
+            done=(step == len(requested) - 1),
+        )
+
+    fig = mod.create_trajectory_figure(traj, synthetic=True)
+    try:
+        _, ax_dbs = fig.axes
+        dbs_line = ax_dbs.get_lines()[0]
+        assert list(dbs_line.get_ydata()) == requested
+        assert list(dbs_line.get_xdata()) == [0, 1, 2]
+    finally:
+        plt.close(fig)
+
+
+def test_create_trajectory_figure_falls_back_to_zero_amplitude() -> None:
+    mod = _load_script_module()
+    traj = DBSTrajectory(
+        episode_id="zero-fallback-ep",
+        task_id="easy",
+        seed=0,
+        policy="synthetic_test",
+        metadata={"synthetic": True},
+    )
+    for step in range(3):
+        traj.add_step(
+            action={
+                "motor_command": 0.0,
+                "dbs_pulse_width": 0.10,
+                "dbs_frequency": 130.0,
+            },
+            observation={
+                "beta_arv": 0.5,
+                "tremor_arv": 0.3,
+            },
+            reward=0.1,
+            done=(step == 2),
+        )
+
+    fig = mod.create_trajectory_figure(traj, synthetic=True)
+    try:
+        _, ax_dbs = fig.axes
+        dbs_line = ax_dbs.get_lines()[0]
+        assert list(dbs_line.get_ydata()) == [0.0, 0.0, 0.0]
+        assert list(dbs_line.get_xdata()) == [0, 1, 2]
+    finally:
+        plt.close(fig)
+
+
+def test_create_trajectory_figure_aligns_beta_tremor_and_step_indices() -> None:
+    mod = _load_script_module()
+    expected_steps = [0, 1, 2]
+    expected_betas = [0.75, 0.5, 0.25]
+    expected_tremors = [0.625, 0.375, 0.125]
+    expected_applied = [0.5, 1.0, 1.5]
+    traj = DBSTrajectory(
+        episode_id="alignment-ep",
+        task_id="easy",
+        seed=0,
+        policy="synthetic_test",
+        metadata={"synthetic": True},
+    )
+    for step, (beta, tremor, amp) in enumerate(
+        zip(expected_betas, expected_tremors, expected_applied)
+    ):
+        traj.add_step(
+            action={
+                "motor_command": 0.0,
+                "dbs_amplitude": amp + 0.5,
+                "dbs_pulse_width": 0.10,
+                "dbs_frequency": 130.0,
+            },
+            observation={
+                "beta_arv": beta,
+                "tremor_arv": tremor,
+                "dbs_amplitude_ma": amp,
+            },
+            reward=0.1,
+            done=(step == len(expected_steps) - 1),
+        )
+
+    fig = mod.create_trajectory_figure(traj, synthetic=True)
+    try:
+        ax_bio, ax_dbs = fig.axes
+        beta_line, tremor_line = ax_bio.get_lines()
+        dbs_line = ax_dbs.get_lines()[0]
+
+        assert list(beta_line.get_xdata()) == expected_steps
+        assert list(beta_line.get_ydata()) == expected_betas
+        assert list(tremor_line.get_xdata()) == expected_steps
+        assert list(tremor_line.get_ydata()) == expected_tremors
+        assert list(dbs_line.get_xdata()) == expected_steps
+        assert list(dbs_line.get_ydata()) == expected_applied
+    finally:
+        plt.close(fig)
