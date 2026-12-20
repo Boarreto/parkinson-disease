@@ -7,6 +7,17 @@ import pytest
 import yaml
 
 from parkinsons_Motor.core.models import ParkinsonsMotorAction
+from parkinsons_Motor.graders.components import (
+    efficiency_score,
+    mean_amplitude,
+    mean_constraint_violation,
+    recovery_score,
+    safety_score,
+    smoothness_score,
+    terminal_stability_score,
+    tracking_score,
+    weighted_mean,
+)
 from parkinsons_Motor.graders.dbs_graders import (
     GRADER_REGISTRY,
     compute_score,
@@ -155,6 +166,30 @@ def test_compute_score_matches_compute_score_details_overall_score() -> None:
     assert isinstance(score, float)
     assert 0.0 <= score <= 1.0
     assert score == details["overall_score"]
+
+
+EMPTY_TRAJECTORY_COMPONENTS = [
+    pytest.param(tracking_score, True, id="tracking_score"),
+    pytest.param(safety_score, True, id="safety_score"),
+    pytest.param(smoothness_score, False, id="smoothness_score"),
+    pytest.param(efficiency_score, True, id="efficiency_score"),
+    pytest.param(mean_amplitude, False, id="mean_amplitude"),
+    pytest.param(mean_constraint_violation, False, id="mean_constraint_violation"),
+    pytest.param(terminal_stability_score, True, id="terminal_stability_score"),
+    pytest.param(recovery_score, True, id="recovery_score"),
+]
+
+
+@pytest.mark.parametrize(("fn", "needs_task"), EMPTY_TRAJECTORY_COMPONENTS)
+def test_component_helpers_return_zero_on_empty_trajectory(fn, needs_task: bool) -> None:
+    if needs_task:
+        assert fn([], TASK_REGISTRY["easy"]) == 0.0
+    else:
+        assert fn([]) == 0.0
+
+
+def test_weighted_mean_empty_returns_zero() -> None:
+    assert weighted_mean([]) == 0.0
 
 
 @pytest.mark.parametrize("task_id", PUBLIC_TASKS)
