@@ -473,3 +473,102 @@ def test_observation_progress_encoding_across_episode():
         assert obs[-1] == 1.0
     finally:
         env.close()
+
+
+def test_render_resets_action_and_reward_before_and_after_termination(monkeypatch):
+    """reset() clears prior rendered action and reward both mid-episode and after termination."""
+    n_steps = 2
+
+    def make_obs(*, step, amp=0.0, pw=0.0, reward=None, done=False):
+        fields = dict.fromkeys(gym_env.OBS_FIELDS, 0.0)
+        fields.update(
+            dbs_amplitude_ma=amp,
+            dbs_pulse_width_ms=pw,
+            beta_arv=0.25 + 0.05 * step,
+            tremor_arv=0.10 + 0.02 * step,
+            side_effect_load=0.01 * step,
+        )
+        return SimpleNamespace(
+            **fields,
+            metadata={"patient_profile_id": "balanced"},
+            reward=reward,
+            done=done,
+            grader_score=0.75 if done else None,
+            episode_success=True if done else None,
+            grader_components={} if done else None,
+        )
+
+    class TinyEnv:
+        def __init__(self):
+            self.step_count = 0
+
+        def reset(self, *, task_id, seed, patient_profile_id):
+            self.step_count = 0
+            return make_obs(step=0)
+
+        def step(self, action):
+            self.step_count += 1
+            reward = 0.25 if self.step_count == 1 else -0.50
+            return make_obs(
+                step=self.step_count,
+                amp=action.dbs_amplitude,
+                pw=action.dbs_pulse_width,
+                reward=reward,
+                done=self.step_count >= n_steps,
+            )
+
+    monkeypatch.setattr(gym_env, "ParkinsonsMotorEnvironment", TinyEnv)
+    monkeypatch.setattr(
+        gym_env, "get_task", lambda task_id: SimpleNamespace(task_id=task_id, n_steps=n_steps)
+    )
+
+    env = gym_env.MotorAssistGymEnv("tiny", render_mode="ansi")
+    try:
+        # Step once before termination and verify rendered action and reward.
+        obs, info = env.reset(seed=0)
+        assert info["step"] == 0 and env._step == 0 and obs[-1] == 0.0
+
+        first_action = np.array([0.1, 0.8, 0.10, 130.0])
+        _, reward, terminated, truncated, info = env.step(first_action)
+        assert not terminated and not truncated
+        assert info["step"] == 1
+        first_render = env.render()
+        assert "step 1/2" in first_render
+        assert "amp 0.80 mA, pw 0.10 ms, freq 130 Hz" in first_render
+        assert f"reward {reward:+.3f}" in first_render
+
+        # Reset before termination: step returns to 0 and prior action/reward disappear.
+        obs, info = env.reset(seed=1)
+        assert info["step"] == 0 and env._step == 0 and obs[-1] == 0.0
+        mid_reset_render = env.render()
+        assert "step 0/2" in mid_reset_render
+        assert "action -" in mid_reset_render
+        assert "reward -" in mid_reset_render
+        assert "amp 0.80 mA" not in mid_reset_render
+        assert "freq 130 Hz" not in mid_reset_render
+        assert f"{reward:+.3f}" not in mid_reset_render
+
+        # Step through the tiny episode to termination.
+        _, _, terminated, _, _ = env.step(first_action)
+        assert not terminated
+        second_action = np.array([0.2, 1.2, 0.12, 140.0])
+        _, term_reward, terminated, truncated, info = env.step(second_action)
+        assert terminated and not truncated
+        assert info["step"] == n_steps
+        term_render = env.render()
+        assert "step 2/2" in term_render
+        assert "amp 1.20 mA, pw 0.12 ms, freq 140 Hz" in term_render
+        assert f"reward {term_reward:+.3f}" in term_render
+
+        # Reset after termination: step returns to 0 and prior action/reward disappear.
+        obs, info = env.reset(seed=2)
+        assert info["step"] == 0 and env._step == 0 and obs[-1] == 0.0
+        post_term_render = env.render()
+        assert "step 0/2" in post_term_render
+        assert "action -" in post_term_render
+        assert "reward -" in post_term_render
+        assert "amp 1.20 mA" not in post_term_render
+        assert "freq 140 Hz" not in post_term_render
+        assert f"{term_reward:+.3f}" not in post_term_render
+    finally:
+        env.close()
