@@ -11,6 +11,8 @@ from textwrap import shorten
 REPO = "https://github.com/VirusHacks/parkinson-disease/blob/main/"
 _OUTSIDE = re.compile(r"\]\(\.\./([^)\s]+)\)")
 _FENCE = re.compile(r" {0,3}(?P<marker>`{3,}|~{3,})(?P<info>.*)")
+# A closing run must be exactly as long as the opening run.
+_CODE_SPAN = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 _VOID = frozenset(
     [
         "area",
@@ -78,24 +80,47 @@ def extract_description(html):
     return shorten(parser.summary, width=_DESCRIPTION_LIMIT, placeholder="…")
 
 
+def _rewrite_paragraph(text):
+    def rewrite(prose):
+        return _OUTSIDE.sub(lambda m: f"]({REPO}{m.group(1)})", prose)
+
+    parts = []
+    start = 0
+    for span in _CODE_SPAN.finditer(text):
+        parts.append(rewrite(text[start : span.start()]))
+        parts.append(span.group())
+        start = span.end()
+    parts.append(rewrite(text[start:]))
+    return "".join(parts)
+
+
 def on_page_markdown(markdown, page, config, files):
-    """Rewrite repository links outside backtick and tilde code fences."""
+    """Rewrite repository links outside code spans and fenced examples."""
     if page.file.src_uri.count("/"):  # pages are top-level in docs/
         return markdown
 
-    lines = markdown.splitlines(keepends=True)
+    output = []
+    paragraph = []
     fence = None
-    for i, line in enumerate(lines):
+    for line in markdown.splitlines(keepends=True):
         match = _FENCE.match(line)
         if fence is not None:
+            output.append(line)
             # A closing fence must use the same marker and be at least as long.
             if match and match["marker"].startswith(fence) and not match["info"].strip():
                 fence = None
-        elif match and (match["marker"].startswith("~") or "`" not in match["info"]):
+            continue
+
+        if match and (match["marker"].startswith("~") or "`" not in match["info"]):
             fence = match["marker"]
+        if fence is not None or not line.strip():
+            output.append(_rewrite_paragraph("".join(paragraph)))
+            paragraph.clear()
+            output.append(line)
         else:
-            lines[i] = _OUTSIDE.sub(lambda m: f"]({REPO}{m.group(1)})", line)
-    return "".join(lines)
+            paragraph.append(line)
+    output.append(_rewrite_paragraph("".join(paragraph)))
+    return "".join(output)
 
 
 def on_page_content(html, page, config, files):

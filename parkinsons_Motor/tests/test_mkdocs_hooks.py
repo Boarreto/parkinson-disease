@@ -56,3 +56,38 @@ def test_inline_backticks_do_not_start_a_fenced_block():
     assert hooks.on_page_markdown(markdown, PAGE, None, None) == (
         f"```example```\n[guide]({hooks.REPO}README.md)"
     )
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        "`[file](../README.md)`",
+        "``[file](../README.md) with a ` inside``",
+        "`first\r\n[file](../README.md)`",
+    ],
+)
+def test_inline_examples_between_real_links_stay_literal(example):
+    markdown = f"[before](../LICENSE) {example} [after](../README.md)\r\n"
+    assert hooks.on_page_markdown(markdown, PAGE, None, None) == (
+        f"[before]({hooks.REPO}LICENSE) {example} [after]({hooks.REPO}README.md)\r\n"
+    )
+
+
+def test_unmatched_backticks_do_not_hide_links_or_later_spans():
+    markdown = "An open `` [link](../LICENSE) and `[example](../README.md)`"
+    assert hooks.on_page_markdown(markdown, PAGE, None, None) == (
+        f"An open `` [link]({hooks.REPO}LICENSE) and `[example](../README.md)`"
+    )
+
+
+def test_backticks_in_separate_paragraphs_do_not_form_a_span():
+    markdown = "Open ` [link](../LICENSE)\n\nAnother `"
+    assert hooks.on_page_markdown(markdown, PAGE, None, None) == (
+        f"Open ` [link]({hooks.REPO}LICENSE)\n\nAnother `"
+    )
+
+
+def test_nested_page_still_skips_link_rewriting():
+    page = SimpleNamespace(file=SimpleNamespace(src_uri="nested/guide.md"))
+    markdown = "Use `[file](../LICENSE)` and [link](../README.md)"
+    assert hooks.on_page_markdown(markdown, page, None, None) == markdown
