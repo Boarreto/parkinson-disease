@@ -348,6 +348,45 @@ def test_jsonl_round_trip_unicode_completion_unparsed_and_metadata(tmp_path):
     assert round_tripped.to_dict() == traj.to_dict()
 
 
+def test_jsonl_round_trip_unicode_path_and_content(tmp_path):
+    unicode_completion = "Stimulation adjustment: café, αβγ, 試験完了"
+    metadata = {"task_description": "Suppress β-band (試験)", "label": "café_αβ"}
+    traj = DBSTrajectory(
+        episode_id="unicode-path-ep-1",
+        task_id="easy",
+        seed=11,
+        policy="llm",
+        steps=[
+            DBSTrajectoryStep(
+                step_index=0,
+                action={"dbs_amplitude": 1.5, "dbs_pulse_width": 60.0, "dbs_frequency": 130.0},
+                observation={"beta_arv": 0.35, "tremor_arv": 0.12},
+                reward=0.2,
+                done=True,
+                parsed=True,
+                completion_text=unicode_completion,
+            )
+        ],
+        total_reward=0.2,
+        grader_score=0.8,
+        success=True,
+        metadata=metadata,
+    )
+    path = tmp_path / "café_αβ" / "試験_trajectories.jsonl"
+
+    DBSTrajectoryDataset([traj]).save_jsonl(path)
+    assert path.exists()
+
+    loaded = DBSTrajectoryDataset.load_jsonl(path)
+
+    assert len(loaded) == 1
+    round_tripped = loaded[0]
+    assert round_tripped.n_steps == 1
+    assert round_tripped.steps[0].completion_text == unicode_completion
+    assert round_tripped.metadata == metadata
+    assert round_tripped.to_dict() == traj.to_dict()
+
+
 def test_load_jsonl_applies_optional_field_defaults(tmp_path):
     minimal_traj = {"episode_id": "minimal-1", "task_id": "easy"}
     minimal_step_traj = {
