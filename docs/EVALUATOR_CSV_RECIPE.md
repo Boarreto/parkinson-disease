@@ -13,6 +13,18 @@ The summary accepts UTF-8 with or without a byte order mark. Each required colum
 Extra columns are ignored. A missing or repeated required column is reported on line 1,
 even when there are no data rows.
 
+## Output paths
+
+`report_paths()` derives both report files from `--out` by calling `Path.with_suffix(".json")` and
+`Path.with_suffix(".csv")`. It replaces the last suffix instead of appending `.csv` to `.json` (so
+you never get `results.json.csv`), and it treats `--out` as a file path rather than a directory name:
+
+| `--out` argument | JSON output | CSV output |
+|---|---|---|
+| `--out results` | `results.json` | `results.csv` |
+| `--out results.json` | `results.json` | `results.csv` |
+| `--out nested/run.v1` | `nested/run.json` | `nested/run.csv` |
+
 ## Script
 
 Run [scripts/summarize_eval_csv.py](../scripts/summarize_eval_csv.py) from the repository root.
