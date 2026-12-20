@@ -2,6 +2,7 @@
 
 import dataclasses
 
+import numpy as np
 import pytest
 
 import parkinsons_Motor.brain_calibrator as calibrator
@@ -60,10 +61,66 @@ def test_get_window_at_on_empty_timeline_still_gives_a_default_window():
 
     assert window.t_s == 3.0
     assert window.beta_arv == 0
+    assert window.tremor_arv == 0
+    assert window.semg_arv == 0
+    assert window.dbs_amplitude_ma == 0
+    assert window.dbs_pulse_width_ms == 0.06
+    assert window.scheduler_class == 1
+    assert window.scheduler_dbs_output == 0
+    assert window.beta_ctrl_error == 0
+    assert window.beta_ctrl_output == 0
+    assert window.side_effect_load == 0
+    assert window.force_amplitude == 0
+    assert window.force_preserved == 0
+    assert window.semg_raw_mean == 0
+    assert window.disease_severity == 0
+    assert window.beta_suppression == 0
 
 
-@pytest.mark.parametrize("idx, expected_t_s", [(0, 0.0), (1, 1.0), (2, 2.0), (-4, 0.0), (99, 2.0)])
+@pytest.mark.parametrize(
+    "t_s, expected_t_s",
+    [
+        (-5.0, 0.0),
+        (0.0, 0.0),
+        (0.4, 0.0),
+        (0.6, 1.0),
+        (1.0, 1.0),
+        (1.49, 1.0),
+        (1.51, 2.0),
+        (2.0, 2.0),
+        (10.0, 2.0),
+    ],
+)
+def test_get_window_at_selects_nearest_timestamp(t_s, expected_t_s):
+    state = _state_with_windows(3)
+
+    assert calibrator.get_window_at(state, t_s).t_s == expected_t_s
+
+
+@pytest.mark.parametrize(
+    "idx, expected_t_s",
+    [(0, 0.0), (1, 1.0), (2, 2.0), (-1, 0.0), (-4, 0.0), (3, 2.0), (99, 2.0)],
+)
 def test_get_window_idx_clamps_to_the_timeline(idx, expected_t_s):
     state = _state_with_windows(3)
 
     assert calibrator.get_window_idx(state, idx).t_s == expected_t_s
+
+
+@pytest.mark.parametrize(
+    "field_name, empty_value",
+    [
+        ("dbs_entrainment", np.empty((0, 0))),
+        ("dbs_amplitudes_ma", np.array([])),
+        ("dbs_pulse_widths_ms", np.array([])),
+    ],
+)
+def test_query_dbs_effect_returns_zero_for_empty_grid_or_axes(field_name, empty_value):
+    state = calibrator.CalibratedBrainState(
+        dbs_entrainment=np.full((2, 2), 0.75),
+        dbs_amplitudes_ma=np.array([0.0, 1.0]),
+        dbs_pulse_widths_ms=np.array([0.06, 0.12]),
+    )
+    setattr(state, field_name, empty_value)
+
+    assert calibrator.query_dbs_effect(state, 0.5, 0.09) == 0.0
