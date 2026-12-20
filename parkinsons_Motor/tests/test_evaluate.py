@@ -147,6 +147,42 @@ def test_write_report_uses_utf8(tmp_path, monkeypatch):
         assert [row["policy"] for row in csv.DictReader(stream)] == [policy]
 
 
+def test_write_report_handles_spaces_and_unicode_in_path(tmp_path):
+    synthetic_report = {
+        "provenance": {"python_version": "3.x"},
+        "config": {"policies": ["no_dbs"], "tasks": ["easy"], "seeds": [0]},
+        "results": {},
+        "episodes": [
+            {
+                "policy": "no_dbs",
+                "privileged": False,
+                "task_id": "easy",
+                "seed": 0,
+                "patient_profile_id": "default",
+                "score": 0.5,
+                "success": False,
+                "n_steps": 10,
+                "total_reward": -1.25,
+            }
+        ],
+    }
+    requested = tmp_path / "eval report café_αβ.json"
+    expected_json = tmp_path / "eval report café_αβ.json"
+    expected_csv = tmp_path / "eval report café_αβ.csv"
+
+    json_path, csv_path = write_report(synthetic_report, requested)
+
+    assert json_path == expected_json
+    assert csv_path == expected_csv
+    assert json_path.is_file()
+    assert csv_path.is_file()
+    assert json.loads(json_path.read_text(encoding="utf-8")) == synthetic_report
+    with csv_path.open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    expected_rows = [{k: str(v) for k, v in ep.items()} for ep in synthetic_report["episodes"]]
+    assert rows == expected_rows
+
+
 def test_files_round_trip(report, tmp_path):
     json_path, csv_path = write_report(report, tmp_path / "run")
     assert json.loads(json_path.read_text(encoding="utf-8"))["config"] == report["config"]
