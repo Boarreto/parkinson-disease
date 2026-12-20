@@ -441,3 +441,35 @@ def test_caller_options_dict_unchanged_and_cleanup():
         assert info["task_id"] == "hard"
     finally:
         env.close()
+
+
+def test_observation_progress_encoding_across_episode():
+    """Progress feature is 0.0 on reset, 1/n after one step, and 1.0 on the terminal step."""
+    n_steps = get_task("easy").n_steps
+    action = np.zeros(4, dtype=np.float32)
+    env = gym_env.MotorAssistGymEnv("easy")
+    try:
+        obs, info = env.reset(seed=0)
+        assert info["step"] == 0
+        assert obs.dtype == np.float32
+        assert obs.shape == env.observation_space.shape
+        assert env.observation_space.contains(obs)
+        assert obs[-1] == 0.0
+
+        step = 0
+        terminated = False
+        while not terminated:
+            obs, _reward, terminated, truncated, info = env.step(action)
+            step += 1
+            assert not truncated
+            assert info["step"] == step
+            assert obs.dtype == np.float32
+            assert obs.shape == env.observation_space.shape
+            assert env.observation_space.contains(obs)
+            if step == 1:
+                assert obs[-1] == pytest.approx(1 / n_steps)
+
+        assert step == n_steps
+        assert obs[-1] == 1.0
+    finally:
+        env.close()
