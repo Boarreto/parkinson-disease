@@ -169,6 +169,98 @@ def test_plot_trajectory_closes_own_figure_on_success(tmp_path: Path) -> None:
         plt.close(unrelated_fig)
 
 
+def test_main_missing_input_file_returns_nonzero_without_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_script_module()
+    missing_path = tmp_path / "does_not_exist.jsonl"
+    out_png = tmp_path / "out.png"
+
+    rc = mod.main(["--trajectory", str(missing_path), "--output", str(out_png)])
+
+    captured = capsys.readouterr()
+    assert rc != 0
+    assert "Error:" in captured.err
+    assert "Traceback" not in captured.err
+    assert not out_png.exists()
+
+
+def test_main_empty_dataset_returns_nonzero_without_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_script_module()
+    jsonl_path = tmp_path / "empty.jsonl"
+    jsonl_path.write_text("", encoding="utf-8")
+    out_png = tmp_path / "out.png"
+
+    rc = mod.main(["--trajectory", str(jsonl_path), "--output", str(out_png)])
+
+    captured = capsys.readouterr()
+    assert rc != 0
+    assert "Error:" in captured.err
+    assert "No trajectories found" in captured.err
+    assert "Traceback" not in captured.err
+    assert not out_png.exists()
+
+
+def test_main_zero_step_episode_returns_nonzero_without_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_script_module()
+    jsonl_path = tmp_path / "zero_steps.jsonl"
+    out_png = tmp_path / "out.png"
+    DBSTrajectoryDataset([_tiny_trajectory(n_steps=0)]).save_jsonl(jsonl_path)
+
+    rc = mod.main(["--trajectory", str(jsonl_path), "--output", str(out_png)])
+
+    captured = capsys.readouterr()
+    assert rc != 0
+    assert "Error:" in captured.err
+    assert "0 steps" in captured.err
+    assert "Traceback" not in captured.err
+    assert not out_png.exists()
+
+
+@pytest.mark.parametrize("bad_index", [-1, 1])
+def test_main_out_of_range_index_returns_nonzero_without_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], bad_index: int
+) -> None:
+    mod = _load_script_module()
+    jsonl_path = tmp_path / "single.jsonl"
+    out_png = tmp_path / "out.png"
+    DBSTrajectoryDataset([_tiny_trajectory(n_steps=4)]).save_jsonl(jsonl_path)
+
+    rc = mod.main(
+        ["--trajectory", str(jsonl_path), "--index", str(bad_index), "--output", str(out_png)]
+    )
+
+    captured = capsys.readouterr()
+    assert rc != 0
+    assert "Error:" in captured.err
+    assert "out of range" in captured.err
+    assert "Traceback" not in captured.err
+    assert not out_png.exists()
+
+
+def test_main_does_not_swallow_unexpected_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_script_module()
+    jsonl_path = tmp_path / "episode.jsonl"
+    out_png = tmp_path / "out.png"
+    DBSTrajectoryDataset([_tiny_trajectory(n_steps=4)]).save_jsonl(jsonl_path)
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("unexpected boom")
+
+    monkeypatch.setattr(mod, "load_trajectory", _boom)
+
+    with pytest.raises(RuntimeError, match="unexpected boom"):
+        mod.main(["--trajectory", str(jsonl_path), "--output", str(out_png)])
+
+    assert not out_png.exists()
+
+
 def test_help_succeeds_without_site_packages() -> None:
     proc = subprocess.run(
         [sys.executable, "-S", str(SCRIPT_PATH), "--help"],

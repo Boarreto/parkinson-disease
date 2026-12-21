@@ -205,7 +205,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             jsonl_path = args.trajectory
 
-        traj = load_trajectory(jsonl_path, index=args.index)
+        try:
+            traj = load_trajectory(jsonl_path, index=args.index)
+        except (FileNotFoundError, IndexError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
         out_path = args.output if args.output is not None else tmp_path / "trajectory_plot.png"
         try:
             saved = plot_trajectory(traj, out_path, synthetic=is_synthetic)
