@@ -20,22 +20,37 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
-
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
+from typing import TYPE_CHECKING
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from parkinsons_Motor.training.trajectory import DBSTrajectory, DBSTrajectoryDataset
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
+
+    from parkinsons_Motor.training.trajectory import DBSTrajectory
+
+
+def _require_matplotlib():
+    """Lazily import matplotlib with the Agg backend for offline plotting."""
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError as exc:
+        raise ImportError(
+            "Plotting requires the optional 'analysis' dependencies (matplotlib). "
+            'Install them with `uv sync --extra analysis` or `pip install -e "parkinsons_Motor[analysis]"`.'
+        ) from exc
+    return plt
 
 
 def build_synthetic_trajectory(n_steps: int = 24) -> DBSTrajectory:
     """Create a small synthetic/demo DBS trajectory for offline plotting."""
+    from parkinsons_Motor.training.trajectory import DBSTrajectory
+
     traj = DBSTrajectory(
         episode_id="synthetic-demo-0",
         task_id="demo",
@@ -68,6 +83,8 @@ def build_synthetic_trajectory(n_steps: int = 24) -> DBSTrajectory:
 
 def load_trajectory(jsonl_path: Path, index: int = 0) -> DBSTrajectory:
     """Load one trajectory by 0-based index from a JSONL file."""
+    from parkinsons_Motor.training.trajectory import DBSTrajectoryDataset
+
     dataset = DBSTrajectoryDataset.load_jsonl(jsonl_path)
     if len(dataset) == 0:
         raise ValueError(f"No trajectories found in {jsonl_path}")
@@ -83,6 +100,7 @@ def load_trajectory(jsonl_path: Path, index: int = 0) -> DBSTrajectory:
 
 def create_trajectory_figure(traj: DBSTrajectory, *, synthetic: bool = False) -> Figure:
     """Build a two-panel matplotlib figure of biomarkers and applied DBS amplitude."""
+    plt = _require_matplotlib()
     steps = [s.step_index for s in traj.steps]
     betas = traj.beta_arvs()
     tremors = traj.tremor_arvs()
@@ -142,6 +160,7 @@ def create_trajectory_figure(traj: DBSTrajectory, *, synthetic: bool = False) ->
 
 def plot_trajectory(traj: DBSTrajectory, output_path: Path, *, synthetic: bool = False) -> Path:
     """Render and save a trajectory figure to ``output_path``."""
+    plt = _require_matplotlib()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fig = create_trajectory_figure(traj, synthetic=synthetic)
     try:
@@ -179,6 +198,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         tmp_path = Path(tmpdir)
         is_synthetic = args.trajectory is None
         if args.trajectory is None:
+            from parkinsons_Motor.training.trajectory import DBSTrajectoryDataset
+
             jsonl_path = tmp_path / "synthetic_demo_trajectory.jsonl"
             DBSTrajectoryDataset([build_synthetic_trajectory()]).save_jsonl(jsonl_path)
         else:
@@ -186,7 +207,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         traj = load_trajectory(jsonl_path, index=args.index)
         out_path = args.output if args.output is not None else tmp_path / "trajectory_plot.png"
-        saved = plot_trajectory(traj, out_path, synthetic=is_synthetic)
+        try:
+            saved = plot_trajectory(traj, out_path, synthetic=is_synthetic)
+        except ImportError as exc:
+            print(exc, file=sys.stderr)
+            return 1
         print(
             f"Plotted trajectory {traj.episode_id!r} ({traj.n_steps} steps, "
             f"synthetic={is_synthetic}) -> {saved} ({saved.stat().st_size} bytes)"

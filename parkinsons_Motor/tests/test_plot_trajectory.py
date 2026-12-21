@@ -1,6 +1,9 @@
 """Tests for the standalone JSONL trajectory plotter in scripts/plot_trajectory.py."""
 
+import builtins
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -164,6 +167,63 @@ def test_plot_trajectory_closes_own_figure_on_success(tmp_path: Path) -> None:
         assert plt.fignum_exists(unrelated_fig.number)
     finally:
         plt.close(unrelated_fig)
+
+
+def test_help_succeeds_without_site_packages() -> None:
+    proc = subprocess.run(
+        [sys.executable, "-S", str(SCRIPT_PATH), "--help"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert "--trajectory" in proc.stdout
+    assert "--index" in proc.stdout
+    assert "--output" in proc.stdout
+
+
+def test_missing_matplotlib_raises_actionable_error_for_helpers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_script_module()
+    traj = _tiny_trajectory(n_steps=4)
+    real_import = builtins.__import__
+
+    def _block_matplotlib(name: str, *args, **kwargs):
+        if name == "matplotlib" or name.startswith("matplotlib."):
+            raise ModuleNotFoundError("No module named 'matplotlib'", name="matplotlib")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _block_matplotlib)
+
+    with pytest.raises(ImportError, match="analysis"):
+        mod.create_trajectory_figure(traj, synthetic=True)
+
+    with pytest.raises(ImportError, match="analysis"):
+        mod.plot_trajectory(traj, tmp_path / "missing.png", synthetic=True)
+
+
+def test_missing_matplotlib_cli_reports_actionable_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_script_module()
+    real_import = builtins.__import__
+
+    def _block_matplotlib(name: str, *args, **kwargs):
+        if name == "matplotlib" or name.startswith("matplotlib."):
+            raise ModuleNotFoundError("No module named 'matplotlib'", name="matplotlib")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _block_matplotlib)
+
+    rc = mod.main([])
+    captured = capsys.readouterr()
+
+    assert rc == 1
+    assert "analysis" in captured.err
+    assert "uv sync --extra analysis" in captured.err
 
 
 def test_load_trajectory_selects_first_and_last_episode(tmp_path: Path) -> None:
