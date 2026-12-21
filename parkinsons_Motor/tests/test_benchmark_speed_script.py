@@ -6,6 +6,8 @@ The benchmark's environments are faked, so no full episode or calibration data i
 from __future__ import annotations
 
 import importlib.util
+import math
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -200,3 +202,61 @@ def test_load_calibration_closes_env(benchmark, monkeypatch) -> None:
     env = direct_envs()[-1]
     assert env.reset_count == 1
     assert env.closed
+
+
+@pytest.mark.parametrize("bad_episodes", ["0", "-1", "-5"])
+def test_main_rejects_non_positive_episodes_before_setup(
+    benchmark, monkeypatch, capsys, bad_episodes: str
+) -> None:
+    module = benchmark.module
+    called = False
+
+    def fail_if_called() -> None:
+        nonlocal called
+        called = True
+        raise AssertionError("_load_calibration must not run for invalid --episodes")
+
+    monkeypatch.setattr(module, "_load_calibration", fail_if_called)
+    with pytest.raises(SystemExit) as exc_info:
+        module.main(["--episodes", bad_episodes])
+    assert exc_info.value.code == 2
+    assert not called
+    assert direct_envs() == []
+    assert gym_envs() == []
+    err = capsys.readouterr().err
+    assert "--episodes" in err
+    assert "positive" in err
+
+
+def test_time_episodes_returns_finite_rates_and_guards_elapsed(benchmark, monkeypatch) -> None:
+    module = benchmark.module
+    ticks = iter([10.0, 10.5])
+    monkeypatch.setattr(module.time, "perf_counter", lambda: next(ticks))
+    steps_per_s, episodes_per_s = module._time_episodes(lambda seed: 4, 2)
+    assert math.isfinite(steps_per_s)
+    assert math.isfinite(episodes_per_s)
+    assert steps_per_s == pytest.approx(16.0)
+    assert episodes_per_s == pytest.approx(4.0)
+
+    zero_ticks = iter([5.0, 5.0])
+    monkeypatch.setattr(module.time, "perf_counter", lambda: next(zero_ticks))
+    with pytest.raises(ValueError, match="elapsed"):
+        module._time_episodes(lambda seed: 4, 1)
+
+
+def test_main_short_run_reports_finite_rates(benchmark, monkeypatch, capsys) -> None:
+    module = benchmark.module
+    clock = iter(float(i) * 0.25 for i in range(1, 30))
+    monkeypatch.setattr(module.time, "perf_counter", lambda: next(clock))
+    module.main(["--episodes", "2"])
+    out = capsys.readouterr().out
+    rows = [line for line in out.splitlines() if re.match(r"^\|\s*(easy|medium|hard)\s*\|", line)]
+    assert len(rows) == len(module.TASKS) * 2
+    for row in rows:
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        steps_rate = float(cells[2].replace(",", ""))
+        episodes_rate = float(cells[3].replace(",", ""))
+        assert math.isfinite(steps_rate) and steps_rate >= 0.0
+        assert math.isfinite(episodes_rate) and episodes_rate > 0.0
+    assert all(env.closed for env in direct_envs())
+    assert all(env.closed for env in gym_envs())

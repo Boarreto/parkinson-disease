@@ -12,6 +12,7 @@ Usage (from the repository root):
 from __future__ import annotations
 
 import argparse
+import math
 import platform
 import time
 from collections.abc import Callable, Iterator
@@ -28,14 +29,33 @@ from parkinsons_Motor.server.parkinsons_Motor_environment import ParkinsonsMotor
 TASKS = ("easy", "medium", "hard")
 
 
+def _positive_int(raw: str) -> int:
+    """Parse a positive integer CLI argument for argparse."""
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid int value: {raw!r}") from exc
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return value
+
+
 def _time_episodes(run_episode: Callable[[int], int], episodes: int) -> tuple[float, float]:
     """Run ``episodes`` episodes and return (steps per second, episodes per second)."""
+    if episodes < 1:
+        raise ValueError("episodes must be a positive integer")
     steps = 0
     start = time.perf_counter()
     for seed in range(episodes):
         steps += run_episode(seed)
     elapsed = time.perf_counter() - start
-    return steps / elapsed, episodes / elapsed
+    if not math.isfinite(elapsed) or elapsed <= 0.0:
+        raise ValueError("elapsed wall time must be positive and finite")
+    steps_per_s = steps / elapsed
+    episodes_per_s = episodes / elapsed
+    if not (math.isfinite(steps_per_s) and math.isfinite(episodes_per_s)):
+        raise ValueError("benchmark throughput rates must be finite")
+    return steps_per_s, episodes_per_s
 
 
 def _close_env(env: Any) -> None:
@@ -124,7 +144,9 @@ def _load_calibration() -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--episodes", type=int, default=10, help="episodes per task and interface")
+    parser.add_argument(
+        "--episodes", type=_positive_int, default=10, help="episodes per task and interface"
+    )
     args = parser.parse_args(argv)
 
     # Load the calibration once so it is not counted in the first measurement.
