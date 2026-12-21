@@ -194,12 +194,31 @@ def same_output_file(a: Path, b: Path) -> bool:
     path that doesn't exist yet only the text comparison applies, so two new names that
     differ only in case on a case-insensitive file system are not caught.
     """
-    if os.path.normcase(a.resolve()) == os.path.normcase(b.resolve()):
+    if os.path.normcase(os.path.abspath(a.resolve())) == os.path.normcase(
+        os.path.abspath(b.resolve())
+    ):
         return True
     try:
         return os.path.samefile(a, b)
     except OSError:  # at least one of them doesn't exist yet
         return False
+
+
+def check_report_paths(out: Path) -> tuple[Path, Path]:
+    """Validate that the JSON and CSV paths from ``report_paths(out)`` do not collide."""
+    json_path, csv_path = report_paths(out)
+    if same_output_file(json_path, csv_path):
+        raise ValueError(
+            f"--out {out} produces colliding report paths: {json_path} and {csv_path}; "
+            "choose another --out name"
+        )
+    for path in (json_path, csv_path):
+        if path.is_dir():
+            raise ValueError(
+                f"--out {out} would write report file {path}, which is an existing directory; "
+                "choose another --out name"
+            )
+    return json_path, csv_path
 
 
 def write_report(report: dict[str, Any], out: Path) -> tuple[Path, Path]:
@@ -245,15 +264,21 @@ def main(argv: Sequence[str] | None = None) -> None:
         print("\n".join(PROFILE_REGISTRY))
         return
 
-    # The trajectories are written first, so a report on the same file would replace them.
-    # Checked before any episode runs or any file is touched.
-    if args.out and args.trajectories:
-        for path in report_paths(args.out):
-            if same_output_file(path, args.trajectories):
-                ap.error(
-                    f"--trajectories {args.trajectories} is the report file {path} that "
-                    f"--out {args.out} writes; choose another --trajectories path or --out name"
-                )
+    # Reject colliding report paths (and trajectories on the same file) before any
+    # episode runs or any file is touched.
+    if args.out:
+        try:
+            out_paths = check_report_paths(args.out)
+        except ValueError as exc:
+            ap.error(str(exc))
+
+        if args.trajectories:
+            for path in out_paths:
+                if same_output_file(path, args.trajectories):
+                    ap.error(
+                        f"--trajectories {args.trajectories} is the report file {path} that "
+                        f"--out {args.out} writes; choose another --trajectories path or --out name"
+                    )
 
     try:
         seeds = parse_seeds(args.seeds)

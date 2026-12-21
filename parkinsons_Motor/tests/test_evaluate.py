@@ -477,6 +477,100 @@ def test_cli_rejects_trajectories_that_are_a_hard_link_to_a_report_file(
     assert report.read_text() == "keep me\n"
 
 
+# ── #579: colliding or overlapping report paths are refused before evaluation ──
+
+
+@pytest.mark.parametrize("out_arg", ["results", "results.json", "nested/run.v1"])
+def test_cli_accepts_ordinary_report_suffixes(tmp_path, monkeypatch, no_evaluation, out_arg):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(_EvaluationStarted):
+        main(["--out", out_arg])
+
+
+@pytest.mark.parametrize("create_file", [False, True])
+def test_cli_rejects_normalized_report_path_collision_before_evaluating(
+    tmp_path, monkeypatch, capsys, no_evaluation, create_file
+):
+    from parkinsons_Motor.evaluation import evaluate as evaluate_module
+
+    monkeypatch.chdir(tmp_path)
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    target = tmp_path / "report.out"
+    alias = sub / ".." / "report.out"
+    if create_file:
+        target.write_text("keep me\n")
+
+    monkeypatch.setattr(evaluate_module, "report_paths", lambda out: (target, alias))
+    with pytest.raises(SystemExit) as exc:
+        main(["--out", "report"])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "colliding report paths" in err
+    assert "report.out" in err
+    if create_file:
+        assert target.read_text() == "keep me\n"
+
+
+@pytest.mark.parametrize("create_file", [False, True])
+def test_cli_rejects_case_alias_report_path_collision_before_evaluating(
+    tmp_path, monkeypatch, capsys, no_evaluation, create_file
+):
+    from parkinsons_Motor.evaluation import evaluate as evaluate_module
+
+    monkeypatch.chdir(tmp_path)
+    first = tmp_path / "Report.out"
+    second = tmp_path / "report.out"
+    if create_file:
+        first.write_text("keep me\n")
+
+    # Ensure case-insensitive normalization is tested deterministically on every OS.
+    monkeypatch.setattr(os.path, "normcase", lambda p: os.fspath(p).lower())
+    monkeypatch.setattr(evaluate_module, "report_paths", lambda out: (first, second))
+    with pytest.raises(SystemExit) as exc:
+        main(["--out", "Report"])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "colliding report paths" in err
+    assert "Report.out" in err and "report.out" in err
+    if create_file:
+        assert first.read_text() == "keep me\n"
+
+
+def test_cli_rejects_hard_linked_report_paths_before_evaluating(tmp_path, capsys, no_evaluation):
+    json_path = tmp_path / "run.json"
+    csv_path = tmp_path / "run.csv"
+    json_path.write_text("keep me\n")
+    try:
+        os.link(json_path, csv_path)
+    except OSError as error:
+        pytest.skip(f"hard links are not available here: {error}")
+
+    with pytest.raises(SystemExit) as exc:
+        main(["--out", str(tmp_path / "run")])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "colliding report paths" in err
+    assert "run.json" in err and "run.csv" in err
+    assert json_path.read_text() == "keep me\n"
+
+
+@pytest.mark.parametrize("suffix", [".json", ".csv"])
+def test_cli_rejects_report_path_that_is_an_existing_directory(
+    tmp_path, capsys, no_evaluation, suffix
+):
+    existing_dir = tmp_path / f"run{suffix}"
+    existing_dir.mkdir()
+
+    with pytest.raises(SystemExit) as exc:
+        main(["--out", str(tmp_path / "run")])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert f"run{suffix}" in err
+    assert "existing directory" in err
+    assert existing_dir.is_dir()
+
+
 # ── #585: registry-based task group expansion, deduplication and error handling ──
 
 
