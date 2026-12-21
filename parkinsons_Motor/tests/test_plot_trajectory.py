@@ -25,16 +25,23 @@ def _load_script_module():
     return module
 
 
-def _tiny_trajectory(n_steps: int = 8) -> DBSTrajectory:
+def _tiny_trajectory(
+    n_steps: int = 8,
+    *,
+    episode_id: str = "unit-test-ep",
+    seed: int = 0,
+    beta_base: float = 0.8,
+    amp_base: float = 0.5,
+) -> DBSTrajectory:
     traj = DBSTrajectory(
-        episode_id="unit-test-ep",
+        episode_id=episode_id,
         task_id="easy",
-        seed=0,
+        seed=seed,
         policy="synthetic_test",
         metadata={"synthetic": True},
     )
     for step in range(n_steps):
-        amp = 0.5 + 0.1 * step
+        amp = amp_base + 0.1 * step
         traj.add_step(
             action={
                 "motor_command": 0.0,
@@ -43,7 +50,7 @@ def _tiny_trajectory(n_steps: int = 8) -> DBSTrajectory:
                 "dbs_frequency": 130.0,
             },
             observation={
-                "beta_arv": max(0.1, 0.8 - 0.05 * step),
+                "beta_arv": max(0.1, beta_base - 0.05 * step),
                 "tremor_arv": max(0.1, 0.5 - 0.03 * step),
                 "dbs_amplitude_ma": amp,
             },
@@ -157,6 +164,69 @@ def test_plot_trajectory_closes_own_figure_on_success(tmp_path: Path) -> None:
         assert plt.fignum_exists(unrelated_fig.number)
     finally:
         plt.close(unrelated_fig)
+
+
+def test_load_trajectory_selects_first_and_last_episode(tmp_path: Path) -> None:
+    mod = _load_script_module()
+    episodes = [
+        _tiny_trajectory(n_steps=2, episode_id="ep-first", seed=1, beta_base=0.9, amp_base=0.4),
+        _tiny_trajectory(n_steps=3, episode_id="ep-middle", seed=2, beta_base=0.7, amp_base=0.8),
+        _tiny_trajectory(n_steps=4, episode_id="ep-last", seed=3, beta_base=0.6, amp_base=1.2),
+    ]
+    jsonl_path = tmp_path / "multi.jsonl"
+    DBSTrajectoryDataset(episodes).save_jsonl(jsonl_path)
+
+    first = mod.load_trajectory(jsonl_path, 0)
+    assert first.episode_id == "ep-first"
+    assert first.seed == 1
+    assert first.n_steps == 2
+    assert first.beta_arvs() == pytest.approx(episodes[0].beta_arvs())
+
+    last_index = len(episodes) - 1
+    last = mod.load_trajectory(jsonl_path, last_index)
+    assert last.episode_id == "ep-last"
+    assert last.seed == 3
+    assert last.n_steps == 4
+    assert last.beta_arvs() == pytest.approx(episodes[last_index].beta_arvs())
+
+
+@pytest.mark.parametrize("index", [-1, 2])
+def test_load_trajectory_rejects_negative_and_out_of_range_index(
+    tmp_path: Path, index: int
+) -> None:
+    mod = _load_script_module()
+    episodes = [
+        _tiny_trajectory(n_steps=2, episode_id="ep-0"),
+        _tiny_trajectory(n_steps=2, episode_id="ep-1"),
+    ]
+    jsonl_path = tmp_path / "two.jsonl"
+    DBSTrajectoryDataset(episodes).save_jsonl(jsonl_path)
+
+    with pytest.raises(IndexError, match=rf"Trajectory index {index} out of range.*contains 2"):
+        mod.load_trajectory(jsonl_path, index)
+
+
+def test_load_trajectory_rejects_empty_dataset(tmp_path: Path) -> None:
+    mod = _load_script_module()
+    jsonl_path = tmp_path / "empty.jsonl"
+    DBSTrajectoryDataset([]).save_jsonl(jsonl_path)
+
+    with pytest.raises(ValueError, match="No trajectories found"):
+        mod.load_trajectory(jsonl_path, 0)
+
+
+def test_load_trajectory_rejects_selected_zero_step_episode(tmp_path: Path) -> None:
+    mod = _load_script_module()
+    episodes = [
+        _tiny_trajectory(n_steps=2, episode_id="non-empty-ep"),
+        _tiny_trajectory(n_steps=0, episode_id="zero-step-ep"),
+    ]
+    jsonl_path = tmp_path / "with_zero_step.jsonl"
+    DBSTrajectoryDataset(episodes).save_jsonl(jsonl_path)
+
+    assert mod.load_trajectory(jsonl_path, 0).episode_id == "non-empty-ep"
+    with pytest.raises(ValueError, match=r"zero-step-ep.*0 steps"):
+        mod.load_trajectory(jsonl_path, 1)
 
 
 def test_create_trajectory_figure_prefers_applied_over_requested_amplitude() -> None:
