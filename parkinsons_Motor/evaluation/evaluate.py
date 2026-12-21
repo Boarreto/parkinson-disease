@@ -108,9 +108,10 @@ def evaluate(
     """
     if trajectories is not None:
         Path(trajectories).unlink(missing_ok=True)
+    unique_policies = list(dict.fromkeys(policies))
     episodes: list[EpisodeResult] = []
     results: dict[str, dict[str, Any]] = {}
-    for name in policies:
+    for name in unique_policies:
         privileged = make_policy(name).privileged
         results[name] = {"privileged": privileged, "tasks": {}}
         for task_id in tasks:
@@ -139,7 +140,7 @@ def evaluate(
     return {
         "provenance": provenance(),
         "config": {
-            "policies": list(policies),
+            "policies": unique_policies,
             "tasks": list(tasks),
             "seeds": list(seeds),
             "patient_profile_id": patient_profile_id,
@@ -286,7 +287,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         ap.error(str(exc))
 
     report = evaluate(
-        args.policies,
+        list(dict.fromkeys(args.policies)),
         expand_tasks(args.tasks),
         seeds,
         patient_profile_id=args.patient_profile,

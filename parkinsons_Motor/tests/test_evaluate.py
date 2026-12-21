@@ -477,6 +477,113 @@ def test_cli_rejects_trajectories_that_are_a_hard_link_to_a_report_file(
     assert report.read_text() == "keep me\n"
 
 
+def test_evaluate_deduplicates_policies_preserving_first_seen_order(monkeypatch):
+    from parkinsons_Motor.evaluation import evaluate as evaluate_module
+    from parkinsons_Motor.policies import EpisodeResult
+
+    made_policies = []
+    run_calls = []
+
+    class StubPolicy:
+        def __init__(self, name):
+            self.name = name
+            self.privileged = False
+
+    def fake_make_policy(name):
+        made_policies.append(name)
+        return StubPolicy(name)
+
+    def fake_run_episode(policy, task_id, seed, patient_profile_id=None, record=False):
+        run_calls.append((policy.name, task_id, seed))
+        return EpisodeResult(
+            policy=policy.name,
+            privileged=policy.privileged,
+            task_id=task_id,
+            seed=seed,
+            patient_profile_id=patient_profile_id or "default",
+            score=0.5,
+            success=False,
+            n_steps=1,
+            total_reward=-0.5,
+        )
+
+    monkeypatch.setattr(evaluate_module, "make_policy", fake_make_policy)
+    monkeypatch.setattr(evaluate_module, "run_episode", fake_run_episode)
+
+    report = evaluate(["const_mid", "no_dbs", "const_mid"], ["easy"], [0, 1])
+
+    assert report["config"]["policies"] == ["const_mid", "no_dbs"]
+    assert list(report["results"]) == ["const_mid", "no_dbs"]
+    assert [(e["policy"], e["task_id"], e["seed"]) for e in report["episodes"]] == [
+        ("const_mid", "easy", 0),
+        ("const_mid", "easy", 1),
+        ("no_dbs", "easy", 0),
+        ("no_dbs", "easy", 1),
+    ]
+    assert run_calls == [
+        ("const_mid", "easy", 0),
+        ("const_mid", "easy", 1),
+        ("no_dbs", "easy", 0),
+        ("no_dbs", "easy", 1),
+    ]
+    assert made_policies.count("const_mid") == made_policies.count("no_dbs")
+
+
+def test_cli_evaluates_each_policy_once(monkeypatch, tmp_path, capsys):
+    from parkinsons_Motor.evaluation import evaluate as evaluate_module
+    from parkinsons_Motor.policies import EpisodeResult
+
+    run_calls = []
+
+    class StubPolicy:
+        def __init__(self, name):
+            self.name = name
+            self.privileged = False
+
+    monkeypatch.setattr(evaluate_module, "make_policy", lambda name: StubPolicy(name))
+
+    def fake_run_episode(policy, task_id, seed, patient_profile_id=None, record=False):
+        run_calls.append((policy.name, task_id, seed))
+        return EpisodeResult(
+            policy=policy.name,
+            privileged=policy.privileged,
+            task_id=task_id,
+            seed=seed,
+            patient_profile_id=patient_profile_id or "default",
+            score=0.5,
+            success=False,
+            n_steps=1,
+            total_reward=-0.5,
+        )
+
+    monkeypatch.setattr(evaluate_module, "run_episode", fake_run_episode)
+
+    main(
+        [
+            "--policies",
+            "no_dbs",
+            "const_mid",
+            "no_dbs",
+            "--tasks",
+            "easy",
+            "--seeds",
+            "0",
+            "--out",
+            str(tmp_path / "run"),
+        ]
+    )
+
+    exported = json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))
+    assert exported["config"]["policies"] == ["no_dbs", "const_mid"]
+    assert list(exported["results"]) == ["no_dbs", "const_mid"]
+    assert [e["policy"] for e in exported["episodes"]] == ["no_dbs", "const_mid"]
+    assert run_calls == [("no_dbs", "easy", 0), ("const_mid", "easy", 0)]
+    with (tmp_path / "run.csv").open(encoding="utf-8", newline="") as stream:
+        assert [row["policy"] for row in csv.DictReader(stream)] == ["no_dbs", "const_mid"]
+    out = capsys.readouterr().out
+    assert out.index("| no_dbs |") < out.index("| const_mid |")
+
+
 # ── #579: colliding or overlapping report paths are refused before evaluation ──
 
 
