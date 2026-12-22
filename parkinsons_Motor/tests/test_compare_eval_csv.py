@@ -433,3 +433,19 @@ def test_main_validation_errors_exit_with_error(
     assert captured.out == ""
     assert expected_err in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_main_reports_when_no_observations_are_paired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = _write_csv(tmp_path / "before.csv", f"{HEADER}\npi_a,easy,p1,0,0.20\n")
+    after = _write_csv(tmp_path / "after.csv", f"{HEADER}\npi_a,easy,p1,1,0.30\n")
+    monkeypatch.setattr(sys, "argv", ["compare_eval_csv.py", str(before), str(after)])
+
+    compare_eval_csv.main()
+
+    captured = capsys.readouterr()
+    assert "no paired observations" in captured.err
+    rows = list(csv.DictReader(io.StringIO(captured.out)))
+    assert [row["status"] for row in rows] == ["before_only", "after_only"]
+    assert all(row["score_after_minus_before"] == "" for row in rows)

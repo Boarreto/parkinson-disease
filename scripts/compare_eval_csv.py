@@ -55,6 +55,11 @@ def main() -> None:
 
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow((*KEY_FIELDS, "status", "score_after_minus_before"))
+    if before and after and not before.keys() & after.keys():
+        print(
+            "no paired observations: no (policy, task, patient, seed) key appears in both files",
+            file=sys.stderr,
+        )
     for key in sorted(before.keys() | after.keys()):
         if key not in after:
             writer.writerow((*key, "before_only", ""))
