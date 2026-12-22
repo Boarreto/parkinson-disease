@@ -14,6 +14,19 @@ if (-not (Test-Path $ProjectDir)) {
     exit 1
 }
 
+function Assert-LastExitCode {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Step
+    )
+
+    if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+        $exitCode = $LASTEXITCODE
+        Write-Error -Message "$Step failed with exit code $exitCode." -ErrorAction Continue
+        exit $exitCode
+    }
+}
+
 function Ensure-Uv {
     if (Get-Command uv -ErrorAction SilentlyContinue) {
         Write-Host "uv already installed: $(uv --version)"
@@ -21,7 +34,9 @@ function Ensure-Uv {
     }
 
     Write-Host "Installing uv..."
+    $global:LASTEXITCODE = 0
     powershell -ExecutionPolicy Bypass -NoProfile -Command "irm https://astral.sh/uv/install.ps1 | iex"
+    Assert-LastExitCode "uv installation"
 
     $LocalBin = Join-Path $HOME ".local\bin"
     if (Test-Path $LocalBin) {
@@ -54,11 +69,15 @@ function Install-FrontendDependencies {
     try {
         if (Test-Path "package-lock.json") {
             Write-Host "Installing frontend dependencies with npm ci..."
+            $global:LASTEXITCODE = 0
             npm ci
+            Assert-LastExitCode "npm ci"
         }
         elseif (Test-Path "package.json") {
             Write-Host "Installing frontend dependencies with npm install..."
+            $global:LASTEXITCODE = 0
             npm install
+            Assert-LastExitCode "npm install"
         }
     }
     finally {
@@ -69,7 +88,9 @@ function Install-FrontendDependencies {
 Ensure-Uv
 
 Write-Host "Syncing Python dependencies with uv..."
+$global:LASTEXITCODE = 0
 uv sync --project "$ProjectDir"
+Assert-LastExitCode "uv sync"
 
 Install-FrontendDependencies
 
