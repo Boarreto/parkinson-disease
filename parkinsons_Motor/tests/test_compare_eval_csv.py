@@ -316,6 +316,45 @@ def test_main_handles_quoting_unicode_multiline_and_reordered_rows(
     ]
 
 
+def test_main_output_is_stable_when_rows_are_shuffled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before_rows = [
+        "pi_a,easy,p1,0,0.25",
+        "pi_b,hard,p2,1,1.50",
+        "pi_c,medium,p3,2,0.75",
+    ]
+    after_rows = [
+        "pi_c,medium,p3,2,0.85",
+        "pi_a,easy,p1,0,0.35",
+        "pi_b,hard,p2,1,1.60",
+    ]
+    before = _write_csv(tmp_path / "before.csv", "\n".join([HEADER, *before_rows]))
+    after = _write_csv(tmp_path / "after.csv", "\n".join([HEADER, *after_rows]))
+    monkeypatch.setattr(sys, "argv", ["compare_eval_csv.py", str(before), str(after)])
+    compare_eval_csv.main()
+    ordered = capsys.readouterr().out
+
+    shuffled_before = _write_csv(
+        tmp_path / "before_shuffled.csv", "\n".join([HEADER, *reversed(before_rows)])
+    )
+    shuffled_after = _write_csv(
+        tmp_path / "after_shuffled.csv", "\n".join([HEADER, *reversed(after_rows)])
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["compare_eval_csv.py", str(shuffled_before), str(shuffled_after)]
+    )
+    compare_eval_csv.main()
+    shuffled = capsys.readouterr().out
+
+    assert shuffled == ordered
+    assert [row["policy"] for row in csv.DictReader(io.StringIO(shuffled))] == [
+        "pi_a",
+        "pi_b",
+        "pi_c",
+    ]
+
+
 @pytest.mark.parametrize("argv", [["compare_eval_csv.py"], ["compare_eval_csv.py", "only_one.csv"]])
 def test_main_missing_cli_args_exits(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]
