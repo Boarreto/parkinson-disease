@@ -149,6 +149,52 @@ def test_stream_cleanup_on_client_disconnect(monkeypatch: pytest.MonkeyPatch) ->
         server_app._demo_sessions.remove(session.session_id)
 
 
+def test_stream_cleanup_when_consumer_task_is_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_llm_env(monkeypatch)
+    closed = asyncio.Event()
+    release = asyncio.Event()
+
+    async def controlled_stream(_config: DemoConfig):
+        try:
+            yield {"type": "reset", "step": 0}
+            # Keep the generator suspended inside __anext__ so cancelling the
+            # consumer is delivered here, not after the stream has finished.
+            await release.wait()
+            yield {"type": "step", "step": 1}
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(server_app, "stream_demo_episode", controlled_stream)
+    session = server_app._demo_sessions.create(
+        DemoConfig(task_id="easy", step_delay_ms=0, max_steps=2)
+    )
+    request = _RequestStub()
+
+    async def run() -> None:
+        response = await server_app.stream_viewer_demo(session.session_id, request)
+        first = asyncio.Event()
+
+        async def consume() -> None:
+            async for _ in response.body_iterator:
+                first.set()
+
+        task = asyncio.create_task(consume())
+        await asyncio.wait_for(first.wait(), timeout=1.0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert closed.is_set()
+        assert session.session_id not in server_app._demo_sessions.sessions
+
+    try:
+        asyncio.run(asyncio.wait_for(run(), timeout=2.0))
+    finally:
+        server_app._demo_sessions.remove(session.session_id)
+
+
 def test_stream_cleanup_on_explicit_stop(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_llm_env(monkeypatch)
     closed = asyncio.Event()
