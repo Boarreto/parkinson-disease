@@ -10,6 +10,7 @@ figure only to that temporary directory so the repository stays clean.
 Usage (from ``parkinsons_Motor/``):
   uv run --extra analysis python ../scripts/plot_trajectory.py
   uv run --extra analysis python ../scripts/plot_trajectory.py --trajectory path/to/eval.jsonl --output /tmp/traj.png
+  uv run --extra analysis python ../scripts/plot_trajectory.py --trajectory path/to/eval.jsonl --task hard --output /tmp/traj.png
 """
 
 from __future__ import annotations
@@ -81,18 +82,32 @@ def build_synthetic_trajectory(n_steps: int = 24) -> DBSTrajectory:
     return traj
 
 
-def load_trajectory(jsonl_path: Path, index: int = 0) -> DBSTrajectory:
-    """Load one trajectory by 0-based index from a JSONL file."""
+def load_trajectory(jsonl_path: Path, index: int = 0, task: str | None = None) -> DBSTrajectory:
+    """Load one trajectory by 0-based index from a JSONL file.
+
+    When ``task`` is set, only episodes with that task id are considered, and
+    ``index`` indexes into that filtered list.
+    """
     from parkinsons_Motor.training.trajectory import DBSTrajectoryDataset
 
     dataset = DBSTrajectoryDataset.load_jsonl(jsonl_path)
     if len(dataset) == 0:
         raise ValueError(f"No trajectories found in {jsonl_path}")
-    if not (0 <= index < len(dataset)):
+    selected = list(dataset)
+    if task is not None:
+        selected = [traj for traj in selected if traj.task_id == task]
+        if not selected:
+            available = ", ".join(sorted({traj.task_id for traj in dataset}))
+            raise ValueError(
+                f"No trajectories with task {task!r} in {jsonl_path} (available: {available})"
+            )
+    if not (0 <= index < len(selected)):
+        scope = f" matching task {task!r}" if task is not None else ""
         raise IndexError(
-            f"Trajectory index {index} out of range for {jsonl_path} (contains {len(dataset)})"
+            f"Trajectory index {index} out of range for {jsonl_path} "
+            f"(contains {len(selected)}{scope})"
         )
-    traj = dataset[index]
+    traj = selected[index]
     if len(traj.steps) == 0:
         raise ValueError(f"Trajectory {traj.episode_id!r} in {jsonl_path} has 0 steps")
     return traj
@@ -187,6 +202,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="0-based episode index to plot from the JSONL file (default: 0).",
     )
     parser.add_argument(
+        "--task",
+        default=None,
+        help="Only consider episodes with this task id before applying --index.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=None,
@@ -206,7 +226,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             jsonl_path = args.trajectory
 
         try:
-            traj = load_trajectory(jsonl_path, index=args.index)
+            traj = load_trajectory(jsonl_path, index=args.index, task=args.task)
         except (FileNotFoundError, IndexError, ValueError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
