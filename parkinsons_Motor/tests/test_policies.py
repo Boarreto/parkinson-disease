@@ -25,6 +25,13 @@ def test_only_the_oracle_is_privileged():
     assert [n for n in list_policies() if make_policy(n).privileged] == ["reference"]
 
 
+@pytest.mark.parametrize("name", list_policies())
+def test_registry_metadata_matches_the_registered_name(name):
+    policy = make_policy(name)
+    assert policy.name == name
+    assert isinstance(policy.privileged, bool)
+
+
 @pytest.mark.parametrize("name", sorted(eval_suite.POLICIES))
 @pytest.mark.parametrize("task_id", ["easy", "hard"])
 def test_runner_matches_the_eval_suite(name, task_id):
