@@ -1,6 +1,7 @@
 """Tests for the benchmark evaluation report."""
 
 import json
+import subprocess
 
 import pytest
 
@@ -24,6 +25,80 @@ def test_provenance_records_commit_version_and_date() -> None:
         val = meta[key]
         assert isinstance(val, str) and val
         assert "/" not in val and "\\" not in val
+
+
+def test_provenance_missing_git_executable(monkeypatch) -> None:
+    def missing_git(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(eval_suite.subprocess, "run", missing_git)
+    monkeypatch.setattr(eval_suite, "version", lambda name: "1.0.0")
+    meta = eval_suite.provenance()
+    assert meta["git_commit"] is None
+    assert meta["git_dirty"] is None
+
+
+def test_provenance_non_repository_directory(monkeypatch) -> None:
+    def not_a_repo(cmd, *args, **kwargs):
+        raise subprocess.CalledProcessError(returncode=128, cmd=cmd)
+
+    monkeypatch.setattr(eval_suite.subprocess, "run", not_a_repo)
+    monkeypatch.setattr(eval_suite, "version", lambda name: "1.0.0")
+    meta = eval_suite.provenance()
+    assert meta["git_commit"] is None
+    assert meta["git_dirty"] is None
+
+
+def test_provenance_missing_package_metadata_records_date(monkeypatch) -> None:
+    def missing_git(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    def missing_version(name: str) -> str:
+        raise eval_suite.PackageNotFoundError(name)
+
+    monkeypatch.setattr(eval_suite.subprocess, "run", missing_git)
+    monkeypatch.setattr(eval_suite, "version", missing_version)
+    meta = eval_suite.provenance()
+    assert meta["package_version"] is None
+    assert meta["numpy_version"] is None
+    assert meta["scipy_version"] is None
+    assert isinstance(meta["generated_on"], str) and len(meta["generated_on"]) == 10
+
+
+def test_provenance_clean_git_checkout(monkeypatch) -> None:
+    commit = "a" * 40
+
+    def fake_run(cmd, *args, **kwargs):
+        if cmd == ["git", "status", "--porcelain", "--untracked-files=no"]:
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="")
+        if cmd == ["git", "rev-parse", "HEAD"]:
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=f"{commit}\n")
+        raise AssertionError(f"Unexpected command: {cmd!r}")
+
+    monkeypatch.setattr(eval_suite.subprocess, "run", fake_run)
+    monkeypatch.setattr(eval_suite, "version", lambda name: "1.0.0")
+    meta = eval_suite.provenance()
+    assert meta["git_commit"] == commit
+    assert meta["git_dirty"] is False
+
+
+def test_provenance_dirty_git_checkout(monkeypatch) -> None:
+    commit = "b" * 40
+
+    def fake_run(cmd, *args, **kwargs):
+        if cmd == ["git", "status", "--porcelain", "--untracked-files=no"]:
+            return subprocess.CompletedProcess(
+                args=cmd, returncode=0, stdout=" M parkinsons_Motor/evaluation/eval_suite.py\n"
+            )
+        if cmd == ["git", "rev-parse", "HEAD"]:
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=f"{commit}\n")
+        raise AssertionError(f"Unexpected command: {cmd!r}")
+
+    monkeypatch.setattr(eval_suite.subprocess, "run", fake_run)
+    monkeypatch.setattr(eval_suite, "version", lambda name: "1.0.0")
+    meta = eval_suite.provenance()
+    assert meta["git_commit"] == commit
+    assert meta["git_dirty"] is True
 
 
 def test_provenance_falls_back_to_none_when_package_metadata_is_missing(monkeypatch) -> None:
