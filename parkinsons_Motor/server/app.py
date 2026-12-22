@@ -32,7 +32,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -168,12 +168,13 @@ async def stream_viewer_demo(session_id: str, request: Request):
 
     async def events():
         try:
-            async for event in stream_demo_episode(session.config):
-                if session.stopped or await request.is_disconnected():
-                    break
-                session.events_sent += 1
-                yield f"event: {event.get('type', 'step')}\ndata: {json.dumps(event)}\n\n"
-                await asyncio.sleep(0)
+            async with aclosing(stream_demo_episode(session.config)) as stream:
+                async for event in stream:
+                    if session.stopped or await request.is_disconnected():
+                        break
+                    session.events_sent += 1
+                    yield f"event: {event.get('type', 'step')}\ndata: {json.dumps(event)}\n\n"
+                    await asyncio.sleep(0)
         finally:
             _demo_sessions.remove(session_id)
 

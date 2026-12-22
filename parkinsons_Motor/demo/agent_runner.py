@@ -10,7 +10,7 @@ import asyncio
 import json
 import os
 import textwrap
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 
 from openai import OpenAI
@@ -347,7 +347,7 @@ def _canonical_task_id(task_id: str) -> str:
         return DEFAULT_DEMO_TASK
 
 
-async def stream_demo_episode(config: DemoConfig) -> AsyncIterator[dict]:
+async def stream_demo_episode(config: DemoConfig) -> AsyncGenerator[dict, None]:
     task_id = _canonical_task_id(config.task_id)
     delay = max(0, min(config.step_delay_ms, 2500)) / 1000
     max_steps = min(config.max_steps or TASK_LIMITS[task_id], TASK_LIMITS[task_id])

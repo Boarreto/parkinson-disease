@@ -1,10 +1,13 @@
 """The viewer's demo API: start a session, stream it as server-sent events, stop it."""
 
+import asyncio
 import json
 
 import pytest
 from fastapi.testclient import TestClient
 
+from parkinsons_Motor.demo.agent_runner import DemoConfig
+from parkinsons_Motor.server import app as server_app
 from parkinsons_Motor.server.app import app
 
 
@@ -79,3 +82,141 @@ def test_unknown_task_falls_back_to_the_default_demo_task(client) -> None:
         "/viewer/api/demo/start", json={"task_id": "bogus", "step_delay_ms": 0, "max_steps": 1}
     ).json()["session_id"]
     assert read_events(client, session_id)[-1][1]["task_id"] == "hard"
+
+
+# ---------------------------------------------------------------------------
+# Connected-stream cleanup (distinct from never-streamed-session expiry)
+#
+# These tests exercise the `finally` / exit paths of `stream_viewer_demo` once
+# a client has actually connected to `/viewer/api/demo/stream/{session_id}`.
+# They do NOT cover a separate background expiry task for sessions that are
+# created via `/start` and never streamed.
+# ---------------------------------------------------------------------------
+
+
+class _RequestStub:
+    def __init__(self, disconnected_after: int | None = None) -> None:
+        self._disconnected_after = disconnected_after
+        self.calls = 0
+
+    async def is_disconnected(self) -> bool:
+        self.calls += 1
+        return self._disconnected_after is not None and self.calls > self._disconnected_after
+
+
+def _clear_llm_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in ("OPENAI_API_KEY", "API_KEY", "HF_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+
+
+def test_stream_cleanup_on_client_disconnect(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_llm_env(monkeypatch)
+    first_yielded = asyncio.Event()
+    closed = asyncio.Event()
+
+    async def controlled_stream(_config: DemoConfig):
+        try:
+            first_yielded.set()
+            yield {"type": "reset", "step": 0}
+            yield {"type": "step", "step": 1}
+            yield {"type": "done", "step": 2}
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(server_app, "stream_demo_episode", controlled_stream)
+    session = server_app._demo_sessions.create(
+        DemoConfig(task_id="easy", step_delay_ms=0, max_steps=2)
+    )
+    request = _RequestStub(disconnected_after=1)
+
+    async def run() -> list[str]:
+        chunks: list[str] = []
+        response = await server_app.stream_viewer_demo(session.session_id, request)
+        async for chunk in response.body_iterator:
+            chunks.append(chunk)
+        assert session.session_id not in server_app._demo_sessions.sessions
+        assert closed.is_set()
+        return chunks
+
+    try:
+        chunks = asyncio.run(asyncio.wait_for(run(), timeout=2.0))
+        assert first_yielded.is_set()
+        assert len(chunks) == 1
+        assert "event: reset" in chunks[0]
+        assert session.events_sent == 1
+        assert request.calls == 2
+    finally:
+        server_app._demo_sessions.remove(session.session_id)
+
+
+def test_stream_cleanup_on_explicit_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_llm_env(monkeypatch)
+    closed = asyncio.Event()
+
+    async def controlled_stream(_config: DemoConfig):
+        try:
+            yield {"type": "reset", "step": 0}
+            yield {"type": "step", "step": 1}
+            yield {"type": "done", "step": 2}
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(server_app, "stream_demo_episode", controlled_stream)
+    session = server_app._demo_sessions.create(
+        DemoConfig(task_id="easy", step_delay_ms=0, max_steps=2)
+    )
+    request = _RequestStub()
+
+    async def run() -> list[str]:
+        chunks: list[str] = []
+        response = await server_app.stream_viewer_demo(session.session_id, request)
+        async for chunk in response.body_iterator:
+            chunks.append(chunk)
+            result = await server_app.stop_viewer_demo(session.session_id)
+            assert result == {"stopped": True}
+        assert session.session_id not in server_app._demo_sessions.sessions
+        assert closed.is_set()
+        return chunks
+
+    try:
+        chunks = asyncio.run(asyncio.wait_for(run(), timeout=2.0))
+        assert len(chunks) == 1
+        assert "event: reset" in chunks[0]
+        assert session.events_sent == 1
+    finally:
+        server_app._demo_sessions.remove(session.session_id)
+
+
+def test_stream_cleanup_on_generator_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_llm_env(monkeypatch)
+    closed = asyncio.Event()
+
+    async def failing_stream(_config: DemoConfig):
+        try:
+            yield {"type": "reset", "step": 0}
+            raise RuntimeError("boom mid-stream")
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(server_app, "stream_demo_episode", failing_stream)
+    session = server_app._demo_sessions.create(
+        DemoConfig(task_id="easy", step_delay_ms=0, max_steps=2)
+    )
+    request = _RequestStub()
+    chunks: list[str] = []
+
+    async def run() -> None:
+        response = await server_app.stream_viewer_demo(session.session_id, request)
+        async for chunk in response.body_iterator:
+            chunks.append(chunk)
+
+    try:
+        with pytest.raises(RuntimeError, match="boom mid-stream"):
+            asyncio.run(asyncio.wait_for(run(), timeout=2.0))
+        assert len(chunks) == 1
+        assert "event: reset" in chunks[0]
+        assert session.events_sent == 1
+        assert session.session_id not in server_app._demo_sessions.sessions
+        assert closed.is_set()
+    finally:
+        server_app._demo_sessions.remove(session.session_id)
