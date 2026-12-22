@@ -72,3 +72,29 @@ def test_search_returns_settings_within_bounds():
     for name, (low, high) in pid_search.BOUNDS.items():
         assert low <= result["settings"][name] <= high
     assert result["settings"]["min_amp"] <= result["settings"]["max_amp"]
+
+
+def test_search_records_one_monotonic_entry_per_iteration():
+    result = pid_search.search(task_id="easy", seeds=[1000], population=2, iterations=3)
+
+    history = result["history"]
+    assert [entry["iteration"] for entry in history] == [1, 2, 3]
+
+    best_scores = [entry["best_mean"] for entry in history]
+    assert best_scores == sorted(best_scores), "best-so-far must never decrease"
+    assert best_scores[-1] == pytest.approx(result["training_mean"])
+
+
+def test_search_output_keeps_its_final_fields_and_a_compact_history():
+    result = pid_search.search(task_id="easy", seeds=[1000], population=2, iterations=1)
+
+    assert set(result) == {
+        "task_id",
+        "seeds",
+        "population",
+        "iterations",
+        "history",
+        "training_mean",
+        "settings",
+    }
+    assert set(result["history"][0]) == {"iteration", "best_mean"}

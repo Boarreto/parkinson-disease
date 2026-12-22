@@ -75,7 +75,12 @@ def search(
     iterations: int = 30,
     workers: int = 1,
 ) -> dict:
-    """Return the best settings found, with their mean score on ``seeds``."""
+    """Return the best settings found, with their mean score on ``seeds``.
+
+    ``history`` holds one ``{"iteration", "best_mean"}`` entry per completed
+    iteration, so a finished run shows how the best-so-far score developed
+    without re-running it.
+    """
     seeds = list(seeds)
     if set(seeds) & set(EVALUATION_SEEDS):
         raise ValueError("training seeds must not include the leaderboard seeds 0-9")
@@ -84,6 +89,7 @@ def search(
     best_score, best_point = float("-inf"), mean
     score = partial(_score, task_id)
     pool = Pool(workers) if workers > 1 else None
+    history: list[dict[str, float]] = []
     try:
         for iteration in range(1, iterations + 1):
             points = np.clip(mean + std * rng.standard_normal((population, len(BOUNDS))), 0, 1)
@@ -97,6 +103,7 @@ def search(
             mean, std = elite.mean(axis=0), elite.std(axis=0) + 0.02
             if means[order[0]] > best_score:
                 best_score, best_point = float(means[order[0]]), points[order[0]].copy()
+            history.append({"iteration": iteration, "best_mean": round(best_score, 4)})
             print(f"iteration {iteration}/{iterations} best {best_score:.3f}", flush=True)
     finally:
         if pool:
@@ -107,6 +114,7 @@ def search(
         "seeds": seeds,
         "population": population,
         "iterations": iterations,
+        "history": history,
         "training_mean": round(best_score, 4),
         "settings": to_settings(best_point),
     }
