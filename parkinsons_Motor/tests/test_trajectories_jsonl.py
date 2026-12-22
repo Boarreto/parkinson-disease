@@ -502,3 +502,136 @@ def test_synthetic_one_step_jsonl_example(tmp_path):
     assert loaded.n_steps == 1
     assert loaded.steps[0].reward == pytest.approx(0.5)
     assert loaded.steps[0].observation["beta_arv"] == pytest.approx(0.35)
+
+
+def _make_synthetic_trajectory(
+    *,
+    episode_id: str,
+    task_id: str,
+    seed: int,
+    policy: str,
+    step_rewards: list[float],
+    total_reward: float,
+    grader_score: float,
+    success: bool,
+) -> DBSTrajectory:
+    steps = [
+        DBSTrajectoryStep(
+            step_index=idx,
+            action={"dbs_amplitude": 1.0 + 0.1 * idx},
+            observation={"beta_arv": 0.4 - 0.05 * idx, "tremor_arv": 0.2},
+            reward=reward,
+            done=idx == len(step_rewards) - 1,
+        )
+        for idx, reward in enumerate(step_rewards)
+    ]
+    return DBSTrajectory(
+        episode_id=episode_id,
+        task_id=task_id,
+        seed=seed,
+        policy=policy,
+        steps=steps,
+        total_reward=total_reward,
+        grader_score=grader_score,
+        success=success,
+    )
+
+
+@pytest.fixture
+def synthetic_dataset() -> DBSTrajectoryDataset:
+    """Three small trajectories with distinct tasks, policies, outcomes, rewards, grades, and lengths."""
+    return DBSTrajectoryDataset(
+        [
+            _make_synthetic_trajectory(
+                episode_id="ep-hard-llm",
+                task_id="hard",
+                seed=10,
+                policy="llm",
+                step_rewards=[0.5, 1.0],
+                total_reward=1.5,
+                grader_score=0.8,
+                success=True,
+            ),
+            _make_synthetic_trajectory(
+                episode_id="ep-easy-constant",
+                task_id="easy",
+                seed=20,
+                policy="constant",
+                step_rewards=[-0.5],
+                total_reward=-0.5,
+                grader_score=0.2,
+                success=False,
+            ),
+            _make_synthetic_trajectory(
+                episode_id="ep-medium-heuristic",
+                task_id="medium",
+                seed=30,
+                policy="heuristic",
+                step_rewards=[0.2, 0.3, 0.4],
+                total_reward=0.9,
+                grader_score=0.5,
+                success=True,
+            ),
+        ]
+    )
+
+
+def test_dataset_filters_and_original_order_preserved(synthetic_dataset):
+    original_ids = ["ep-hard-llm", "ep-easy-constant", "ep-medium-heuristic"]
+    original_refs = list(synthetic_dataset.trajectories)
+
+    successful = synthetic_dataset.filter_successful()
+    assert [t.episode_id for t in successful] == ["ep-hard-llm", "ep-medium-heuristic"]
+
+    by_task = synthetic_dataset.filter_by_task("easy")
+    assert [t.episode_id for t in by_task] == ["ep-easy-constant"]
+
+    by_policy = synthetic_dataset.filter_by_policy("heuristic")
+    assert [t.episode_id for t in by_policy] == ["ep-medium-heuristic"]
+
+    assert synthetic_dataset.filter_by_task("nonexistent").trajectories == []
+    assert synthetic_dataset.filter_by_policy("unknown").trajectories == []
+
+    chained_match = (
+        synthetic_dataset.filter_successful().filter_by_task("hard").filter_by_policy("llm")
+    )
+    assert [t.episode_id for t in chained_match] == ["ep-hard-llm"]
+
+    chained_empty = synthetic_dataset.filter_successful().filter_by_task("easy")
+    assert len(chained_empty) == 0
+
+    assert [t.episode_id for t in synthetic_dataset] == original_ids
+    assert len(synthetic_dataset.trajectories) == len(original_refs)
+    assert all(
+        actual is expected
+        for actual, expected in zip(synthetic_dataset.trajectories, original_refs, strict=True)
+    )
+
+
+def test_dataset_summary_statistics(synthetic_dataset):
+    summary = synthetic_dataset.summary()
+
+    assert set(summary.keys()) == {
+        "n",
+        "success_rate",
+        "mean_total_reward",
+        "mean_grader_score",
+        "mean_episode_len",
+        "max_grader_score",
+        "min_grader_score",
+        "tasks",
+        "policies",
+    }
+    assert summary["n"] == 3
+    assert summary["success_rate"] == pytest.approx(2 / 3)
+    assert summary["mean_total_reward"] == pytest.approx(1.9 / 3)
+    assert summary["mean_grader_score"] == pytest.approx(0.5)
+    assert summary["mean_episode_len"] == pytest.approx(2.0)
+    assert summary["max_grader_score"] == pytest.approx(0.8)
+    assert summary["min_grader_score"] == pytest.approx(0.2)
+    assert summary["tasks"] == ["easy", "hard", "medium"]
+    assert summary["policies"] == ["constant", "heuristic", "llm"]
+
+
+def test_dataset_summary_empty():
+    assert DBSTrajectoryDataset().summary() == {"n": 0}
