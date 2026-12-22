@@ -29,6 +29,7 @@ import argparse
 import asyncio
 import logging
 import random
+import sys
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -42,6 +43,8 @@ logger = logging.getLogger(__name__)
 
 
 # ─── Policies ────────────────────────────────────────────────────────────
+
+SUPPORTED_POLICIES = ("constant", "heuristic")
 
 
 def _clinical_default_action() -> dict[str, float]:
@@ -113,7 +116,10 @@ async def _run_one_episode(
             elif policy == "heuristic":
                 action_dict = _heuristic_action(obs_dict, task_id=task_id, last_amp=last_amp)
             else:
-                raise ValueError(f"Unknown policy: {policy!r}. Use 'constant' or 'heuristic'.")
+                raise ValueError(
+                    f"Unknown policy: {policy!r}. "
+                    f"Supported policies: {', '.join(SUPPORTED_POLICIES)}."
+                )
             last_amp = action_dict["dbs_amplitude"]
 
             action = ParkinsonsMotorAction(
@@ -163,14 +169,52 @@ def collect_trajectories(
 ) -> DBSTrajectoryDataset:
     """Run heuristic/constant rollouts and persist them to disk.
 
-    Returns a :class:`DBSTrajectoryDataset` ready to feed into
-    :class:`parkinsons_Motor.training.evaluation.EvaluationSuite`.
+    Validates all arguments before contacting any environment server.
+
+    Args:
+        env_url: Base URL of the OpenEnv server.
+        episodes: Number of episodes to collect. Must be ``>= 0``; ``0`` is a
+            valid empty collection that returns an empty dataset without
+            contacting the server.
+        policy: Policy name. Must be one of :data:`SUPPORTED_POLICIES`
+            (``"constant"`` or ``"heuristic"``).
+        tasks: Non-empty sequence of task IDs to cycle through.
+        seeds: Optional sequence of explicit integer seeds to cycle through.
+            When ``None``, defaults to ``range(episodes)``. Passing an empty
+            sequence (``[]`` / ``()``) is supported and falls back to
+            deterministic random seeds drawn from ``random.Random(0xDB5)``.
+        max_steps_per_task: Optional mapping from task ID to an explicit step
+            cap. Any non-``None`` cap must be strictly positive (``> 0``).
+        output_dir: Optional directory in which to save episode JSON files.
+
+    Raises:
+        ValueError: If ``episodes < 0``, ``tasks`` is empty, ``policy`` is not
+            in :data:`SUPPORTED_POLICIES`, or any non-``None`` entry in
+            ``max_steps_per_task`` is ``<= 0``.
+
+    Returns:
+        A :class:`DBSTrajectoryDataset` ready to feed into
+        :class:`parkinsons_Motor.training.evaluation.EvaluationSuite`.
     """
-    seeds = list(seeds) if seeds is not None else list(range(episodes))
+    if episodes < 0:
+        raise ValueError(f"episodes must be non-negative, got {episodes}.")
     tasks = list(tasks)
-    max_steps_per_task = max_steps_per_task or {}
+    if not tasks:
+        raise ValueError("tasks must be non-empty.")
+    if policy not in SUPPORTED_POLICIES:
+        raise ValueError(
+            f"Unknown policy: {policy!r}. Supported policies: {', '.join(SUPPORTED_POLICIES)}."
+        )
+    max_steps_per_task = dict(max_steps_per_task) if max_steps_per_task is not None else {}
+    for task_id, cap in max_steps_per_task.items():
+        if cap is not None and cap <= 0:
+            raise ValueError(
+                f"max_steps for task {task_id!r} must be positive when provided, got {cap}."
+            )
+
+    seeds = list(seeds) if seeds is not None else list(range(episodes))
     out_dir = Path(output_dir) if output_dir is not None else None
-    if out_dir is not None:
+    if out_dir is not None and episodes > 0:
         out_dir.mkdir(parents=True, exist_ok=True)
 
     dataset = DBSTrajectoryDataset()
@@ -222,10 +266,15 @@ def _step_caps(args: argparse.Namespace) -> dict[str, int]:
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Collect DBS trajectories with a fixed policy.")
     p.add_argument("--env-url", required=True, help="Base URL of the HF Space env.")
-    p.add_argument("--episodes", type=int, default=12, help="Number of episodes to roll out.")
+    p.add_argument(
+        "--episodes",
+        type=int,
+        default=12,
+        help="Number of episodes to roll out (0 returns an empty dataset without connecting).",
+    )
     p.add_argument(
         "--policy",
-        choices=("constant", "heuristic"),
+        choices=SUPPORTED_POLICIES,
         default="heuristic",
         help="Which non-LLM policy to use.",
     )
@@ -240,7 +289,10 @@ def _parse_args() -> argparse.Namespace:
         nargs="*",
         type=int,
         default=None,
-        help="Optional explicit seeds (cycled through).",
+        help=(
+            "Optional explicit seeds (cycled through). Omit for range(episodes); "
+            "pass --seeds with no values for deterministic random seeds."
+        ),
     )
     for task in CAPPED_TASKS:
         p.add_argument(
@@ -259,19 +311,23 @@ def main() -> None:
     args = _parse_args()
     max_steps = _step_caps(args)
 
+    try:
+        dataset = collect_trajectories(
+            env_url=args.env_url,
+            episodes=args.episodes,
+            policy=args.policy,
+            tasks=args.tasks,
+            seeds=args.seeds,
+            max_steps_per_task=max_steps,
+            output_dir=args.output_dir,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
+
     print(f"Collecting {args.episodes} episodes | policy={args.policy} | tasks={args.tasks}")
     print(f"  env URL : {args.env_url}")
     print(f"  output  : {args.output_dir}")
-
-    dataset = collect_trajectories(
-        env_url=args.env_url,
-        episodes=args.episodes,
-        policy=args.policy,
-        tasks=args.tasks,
-        seeds=args.seeds,
-        max_steps_per_task=max_steps,
-        output_dir=args.output_dir,
-    )
 
     print("\nDataset summary:")
     for k, v in dataset.summary().items():
