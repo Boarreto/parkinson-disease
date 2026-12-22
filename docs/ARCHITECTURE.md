@@ -86,6 +86,7 @@ The benchmark-facing evaluation code is separated from the environment core.
 - `evaluation/evaluate.py` runs any policies across tasks and seeds and reports means with 95% confidence intervals, success rates and the commit that produced them: `python -m parkinsons_Motor.evaluation.evaluate --policies heuristic safety_aware --seeds 0-9 --out outputs/eval/run`
 - `evaluation/eval_suite.py` generates the official public and held-out reports in `outputs/benchmark/`
 - `evaluation/tremor_policy_search.py` generates the rescue-policy sweep in `outputs/search/`
+- `evaluation/pid_search.py` searches the settings of the `pid_tuned` policy on training seeds and writes them to `outputs/search/pid_search.json`
 - `tests/smoke_test.py` and `tests/test_remote.py` keep quick validation code out of the package root
 
 ### 3.6 3D Visualisation (`static/myosuite_demo/`)

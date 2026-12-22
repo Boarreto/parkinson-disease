@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from .base import FunctionPolicy, Policy
-from .pid import PIDPolicy
+from .pid import PIDPolicy, TunedPIDPolicy
 from .scripted import (
     HeuristicPolicy,
     constant_policy,
@@ -38,6 +38,7 @@ POLICY_FACTORIES: dict[str, Callable[[], Policy]] = {
     ),
     "heuristic": HeuristicPolicy,
     "pid": PIDPolicy,
+    "pid_tuned": TunedPIDPolicy,
 }
 
 

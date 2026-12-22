@@ -1,0 +1,74 @@
+"""The searched PID policy and the script its settings come from."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from parkinsons_Motor.evaluation import pid_search
+from parkinsons_Motor.policies import make_policy, run_episode
+from parkinsons_Motor.policies.pid import TUNED_SETTINGS, TunedPIDPolicy
+
+
+def _obs(**values: float) -> Any:
+    """Only the four fields the policy may read, so reading anything else raises."""
+    fields = {
+        "beta_arv": 0.3,
+        "tremor_arv": 0.3,
+        "side_effect_load": 0.1,
+        "target_output": 0.4,
+    }
+    return SimpleNamespace(**(fields | values))
+
+
+def test_registered_policy_is_deployable_and_reads_only_observed_fields():
+    policy = make_policy("pid_tuned")
+
+    assert policy.privileged is False
+    assert policy.name == "pid_tuned"
+    policy.reset("hard", 0)
+    policy.act(_obs())
+
+
+def test_committed_settings_match_the_committed_search_output():
+    saved = json.loads(pid_search.JSON_PATH.read_text(encoding="utf-8"))
+
+    assert saved["settings"] == TUNED_SETTINGS
+    assert not set(saved["seeds"]) & set(pid_search.EVALUATION_SEEDS)
+
+
+def test_motor_command_grows_with_tremor_and_stays_in_range():
+    policy = TunedPIDPolicy(cmd_gain=1.0, tremor_gain=0.5)
+
+    calm = policy.act(_obs(tremor_arv=0.0)).motor_command
+    shaking = policy.act(_obs(tremor_arv=0.4)).motor_command
+    saturated = policy.act(_obs(tremor_arv=1.0, target_output=-0.9)).motor_command
+
+    assert calm == pytest.approx(0.4)
+    assert shaking == pytest.approx(0.48)
+    assert saturated == -1.0
+
+
+def test_beats_the_untuned_pid_on_hard_seeds_it_was_not_searched_on():
+    seeds = range(2000, 2010)
+
+    tuned = sum(run_episode(make_policy("pid_tuned"), "hard", s).score for s in seeds)
+    plain = sum(run_episode(make_policy("pid"), "hard", s).score for s in seeds)
+
+    assert tuned > plain
+
+
+def test_search_refuses_leaderboard_seeds():
+    with pytest.raises(ValueError, match="leaderboard seeds"):
+        pid_search.search(seeds=[9, 1000], population=2, iterations=1)
+
+
+def test_search_returns_settings_within_bounds():
+    result = pid_search.search(task_id="easy", seeds=[1000], population=2, iterations=1)
+
+    for name, (low, high) in pid_search.BOUNDS.items():
+        assert low <= result["settings"][name] <= high
+    assert result["settings"]["min_amp"] <= result["settings"]["max_amp"]

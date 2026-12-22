@@ -52,7 +52,7 @@ short_description: RL environment for adaptive closed-loop Deep Brain Stimulatio
 | 🚀 5-min CPU starter (Gymnasium) | [notebooks/quickstart_gym_controller.ipynb](./notebooks/quickstart_gym_controller.ipynb) |
 | 🧩 Project & capstone ideas | [PROJECT_IDEAS.md](./docs/PROJECT_IDEAS.md) |
 
-> **🏆 Open Leaderboard Challenge — Beat `hard` (≥ 0.42):** No deployable controller on the [leaderboard](./docs/LEADERBOARD.md) has any recorded `hard` episode success (recorded `hard` pass rate 0.0 over 86 episodes; the highest recorded `hard` mean is `0.346`, threshold `0.42`). Train an RL agent (PPO/SAC), build a classical controller (PID/MPC), or fine-tune an LLM — then open a PR via [EXTENDING.md](./docs/EXTENDING.md#add-a-policy-and-put-it-on-the-leaderboard) or share your experiment in [Show and tell](https://github.com/VirusHacks/parkinson-disease/discussions/258).
+> **🏆 Open Leaderboard Challenge — Beat `hard` (≥ 0.42):** No deployable controller on the [leaderboard](./docs/LEADERBOARD.md) has any recorded `hard` episode success (recorded `hard` pass rate 0.0 over 96 episodes; the highest recorded `hard` mean is `0.363`, threshold `0.42`). Train an RL agent (PPO/SAC), build a classical controller (PID/MPC), or fine-tune an LLM — then open a PR via [EXTENDING.md](./docs/EXTENDING.md#add-a-policy-and-put-it-on-the-leaderboard) or share your experiment in [Show and tell](https://github.com/VirusHacks/parkinson-disease/discussions/258).
 
 ## Intended use and medical disclaimer
 
@@ -255,8 +255,9 @@ All numbers below come from **committed, reproducible evaluation runs** in `outp
 
 | Policy / Model | Kind | `easy` (≥ 0.55) | `medium` (≥ 0.52) | `hard` (≥ 0.42) |
 |---|---|---:|---:|---:|
-| **Qwen3-4B + GRPO LoRA** | Fine-tuned LLM (n=5) | 0.736 (100%) | **0.542 (100%)** | **0.346 (0%)** |
-| **Qwen3-4B (base, adapter off)** | Zero-shot LLM (n=5) | **0.784 (100%)** | 0.525 (80%) | 0.345 (0%) |
+| **`pid_tuned`** | Classical control (n=10) | **0.869 (100%)** | **0.572 (100%)** | **0.363 (0%)** |
+| **Qwen3-4B + GRPO LoRA** | Fine-tuned LLM (n=5) | 0.736 (100%) | 0.542 (100%) | 0.346 (0%) |
+| **Qwen3-4B (base, adapter off)** | Zero-shot LLM (n=5) | 0.784 (100%) | 0.525 (80%) | 0.345 (0%) |
 | **`pid` (classical PID)** | Classical control (n=10) | 0.741 (100%) | 0.527 (60%) | 0.325 (0%) |
 | **Qwen2.5-72B-Instruct** | Zero-shot LLM (n=3) | 0.773 (100%) | 0.514 (33%) | 0.289 (0%) |
 | **`heuristic`** | Scripted (n=10) | 0.721 (100%) | 0.490 (10%) | 0.238 (0%) |
@@ -267,6 +268,7 @@ All numbers below come from **committed, reproducible evaluation runs** in `outp
 
 - **Easy is a smoke test, medium separates adaptive controllers, and `hard` is still unsolved.** Every deployable controller on the leaderboard currently scores **0% pass rate on `hard`** (threshold `0.42`).
 - **A 20-line classical PID controller (`pid`) beats zero-shot Qwen2.5-72B** on both `medium` (`0.527` vs `0.514`) and `hard` (`0.325` vs `0.289`) without using any neural network parameters or reading task IDs.
+- **Searching the PID's settings helps a lot:** `pid_tuned` has the highest mean on all three tasks in this table, and still passes no `hard` episode on seeds `0-9`. Its settings were searched on training seeds `1000-1031` with `evaluation/pid_search.py`. It is a hand-written controller with searched numbers, not a learned model.
 - **Zero-shot 7B models actively regress:** `Qwen2.5-7B-Instruct` slams stimulation to 1.5–2.2 mA and collapses the safety budget (`0.255` on medium, `0.019` on hard — worse than holding a constant 0.8 mA).
 - **Honest adapter audit:** On paired full-length episodes (`outputs/eval/adapter/summary.json`), the released GRPO LoRA slightly improves `medium` over its own Qwen3-4B base (`0.542` vs `0.525`, 5/5 vs 4/5 passes), ties on `hard` (`0.346` vs `0.345`), and trails on `easy` (`0.736` vs `0.784`) because it occasionally emits invalid JSON actions ([#290](https://github.com/VirusHacks/parkinson-disease/issues/290)).
 

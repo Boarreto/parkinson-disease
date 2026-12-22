@@ -11,6 +11,7 @@ Projected scores and placeholder records are not included; see
 
 | Policy | Kind | easy | medium | hard | Source |
 |---|---|---|---|---|---|
+| pid_tuned | scripted | 0.869 [0.859, 0.878] (100%, n=10) | 0.572 [0.562, 0.582] (100%, n=10) | 0.363 [0.357, 0.369] (0%, n=10) | [`outputs/eval/baselines.json`](../outputs/eval/baselines.json) |
 | Qwen3-4B + GRPO LoRA | LLM | 0.736 [0.718, 0.753] (100%, n=5) | 0.542 [0.530, 0.554] (100%, n=5) | 0.346 [0.332, 0.360] (0%, n=5) | [`outputs/eval/adapter/summary.json`](../outputs/eval/adapter/summary.json) |
 | Qwen3-4B (adapter off) | LLM | 0.784 [0.743, 0.825] (100%, n=5) | 0.525 [0.508, 0.542] (80%, n=5) | 0.345 [0.341, 0.348] (0%, n=5) | [`outputs/eval/adapter/summary.json`](../outputs/eval/adapter/summary.json) |
 | safety_aware | scripted | 0.518 [0.496, 0.540] (0%, n=10) | 0.296 [0.279, 0.312] (0%, n=10) | 0.341 [0.318, 0.363] (0%, n=10) | [`outputs/eval/baselines.json`](../outputs/eval/baselines.json) |
@@ -40,7 +41,7 @@ Projected scores and placeholder records are not included; see
 ## Open challenge: beat `hard`
 
 No deployable controller has any recorded `hard` episode success
-(recorded `hard` pass rate 0.0 over 86 episodes; the highest recorded `hard` mean is `0.346`, threshold `0.42`).
+(recorded `hard` pass rate 0.0 over 96 episodes; the highest recorded `hard` mean is `0.363`, threshold `0.42`).
 Trained RL agents (PPO, SAC, recurrent policies), classical controllers
 (PID, MPC), scripted policies and fine-tuned LLMs are all welcome. See
 [EXTENDING.md](./EXTENDING.md#add-a-policy-and-put-it-on-the-leaderboard),

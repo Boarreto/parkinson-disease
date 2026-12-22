@@ -8,6 +8,14 @@ graders or reported results is called out explicitly.
 
 ## [Unreleased]
 
+### Added
+
+- `pid_tuned` policy: `PIDPolicy` with settings found by a cross-entropy search on `hard` training
+  seeds 1000-1031, plus a motor command that asks for more when tremor is high.
+  `evaluation/pid_search.py` regenerates the settings. **New leaderboard row**, seeds 0-9:
+  `easy 0.869`, `medium 0.572`, `hard 0.363` (still 0% pass on `hard`). No existing score,
+  dynamics or grader changes.
+
 ### Fixed
 
 - `scripts/fetch_stats.py` now reports HTTP failures from the PyPI metadata and overall-download

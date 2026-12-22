@@ -12,7 +12,7 @@ duplicated. Remember that MotorAssistEnv is a research simulator, not a medical 
 ## 1. Beat the `hard` benchmark (open leaderboard challenge)
 
 **Current status:** Zero entries on the [leaderboard](./LEADERBOARD.md) pass `hard` (pass threshold:
-`0.42`, current highest mean: `0.346`).
+`0.42`, current highest mean: `0.363`).
 
 - **Goal:** Build and verify a deployable controller (no access to `obs.metadata` or
   `obs.event_schedule_summary`) that clears `hard` reliably across seeds `0-9`.

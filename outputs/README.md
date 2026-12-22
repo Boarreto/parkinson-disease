@@ -31,6 +31,7 @@ Commands below are run from the repository root.
 | File | Produced by | Status | Notes |
 |---|---|---|---|
 | `tremor_policy_search.json`, `tremor_policy_search.md` | `python -m parkinsons_Motor.evaluation.tremor_policy_search` | canonical | Sweep used to calibrate the medium-task adaptive baseline |
+| `pid_search.json` | `python -m parkinsons_Motor.evaluation.pid_search` | canonical | Settings of the `pid_tuned` policy, searched on `hard` with training seeds 1000-1031; a test checks the policy's defaults match |
 
 ## `runs/`: individual LLM inference runs
 

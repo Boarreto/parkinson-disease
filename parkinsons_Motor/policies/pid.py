@@ -122,6 +122,52 @@ class PIDPolicy:
         )
 
 
+# Output of evaluation/pid_search.py, also kept in outputs/search/pid_search.json.
+TUNED_SETTINGS: dict[str, float] = {
+    "kp": 0.1337,
+    "ki": 0.3203,
+    "kd": -0.2848,
+    "beta_setpoint": 0.0554,
+    "tremor_setpoint": 0.2101,
+    "base_amp": 1.8113,
+    "side_gain": 1.6331,
+    "side_threshold": 0.1035,
+    "max_step": 0.8178,
+    "min_amp": 0.101,
+    "max_amp": 1.2582,
+    "integral_limit": 0.0,
+    "pulse_width": 0.1501,
+    "frequency": 138.7276,
+    "cmd_gain": 1.176,
+    "tremor_gain": 0.1921,
+}
+
+
+class TunedPIDPolicy(PIDPolicy):
+    """``PIDPolicy`` with searched settings and a tremor-aware motor command.
+
+    Tremor weakens the delivered motor command, so this asks for proportionally more.
+    Unset settings come from ``TUNED_SETTINGS``, which was searched on ``hard`` with
+    training seeds 1000-1031. The search left ``integral_limit`` at 0, so the integral
+    term, and with it ``ki``, has no effect.
+    """
+
+    name = "pid_tuned"
+    description = (
+        "PIDPolicy with settings searched on hard training seeds and a tremor-aware motor command."
+    )
+
+    def __init__(self, **overrides: float) -> None:
+        settings = {**TUNED_SETTINGS, **overrides}
+        self.tremor_gain = settings.pop("tremor_gain")
+        super().__init__(**settings)
+
+    def act(self, obs: ParkinsonsMotorObservation) -> ParkinsonsMotorAction:
+        action = super().act(obs)
+        cmd = obs.target_output * self.cmd_gain * (1.0 + self.tremor_gain * obs.tremor_arv)
+        return action.model_copy(update={"motor_command": max(-1.0, min(1.0, cmd))})
+
+
 def _check_non_negative(name: str, value: float) -> None:
     """Raise ``ValueError`` unless ``value`` is a finite number ``>= 0``."""
     if not math.isfinite(value):
