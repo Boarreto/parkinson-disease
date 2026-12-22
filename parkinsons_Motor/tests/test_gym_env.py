@@ -572,3 +572,93 @@ def test_render_resets_action_and_reward_before_and_after_termination(monkeypatc
         assert f"{term_reward:+.3f}" not in post_term_render
     finally:
         env.close()
+
+
+def test_render_reused_after_partial_episode_and_task_switch():
+    """Reusing a rendered env clears prior action/reward and updates episode length on task switch."""
+    easy_steps = get_task("easy").n_steps
+    medium_steps = get_task("medium").n_steps
+    env = gym_env.MotorAssistGymEnv("easy", render_mode="ansi")
+    try:
+        env.reset(seed=0)
+        first_action = np.array([0.1, 0.8, 0.10, 130.0])
+        _, first_reward, terminated, _, _ = env.step(first_action)
+        assert not terminated
+        first_render = env.render()
+        assert f"step 1/{easy_steps}" in first_render
+        assert "amp 0.80 mA, pw 0.10 ms, freq 130 Hz" in first_render
+        assert f"reward {first_reward:+.3f}" in first_render
+
+        # Reset mid-episode on the same task: old action and reward must not leak.
+        obs_vec, info = env.reset(seed=1)
+        obs = env._env._last_obs_for_test
+        assert info["task_id"] == "easy"
+        assert info["step"] == 0 and obs_vec[-1] == 0.0
+        same_task_reset_render = env.render()
+        assert same_task_reset_render == (
+            f"step 0/{easy_steps} | action - | beta {obs.beta_arv:.3f} | "
+            f"tremor {obs.tremor_arv:.3f} | side_effect_load {obs.side_effect_load:.3f} | reward -"
+        )
+
+        # Step again, then switch task on reset: render must show step 0 and the new length.
+        second_action = np.array([0.2, 1.2, 0.12, 140.0])
+        _, second_reward, terminated, _, _ = env.step(second_action)
+        assert not terminated
+        assert f"reward {second_reward:+.3f}" in env.render()
+
+        obs_vec, info = env.reset(seed=2, options={"task_id": "medium"})
+        obs = env._env._last_obs_for_test
+        assert info["task_id"] == "medium"
+        assert info["step"] == 0 and obs_vec[-1] == 0.0
+        switched_reset_render = env.render()
+        assert switched_reset_render == (
+            f"step 0/{medium_steps} | action - | beta {obs.beta_arv:.3f} | "
+            f"tremor {obs.tremor_arv:.3f} | side_effect_load {obs.side_effect_load:.3f} | reward -"
+        )
+
+        # First step after switching continues using the new task's episode length.
+        _, _, terminated, _, info = env.step(first_action)
+        assert not terminated
+        assert info["task_id"] == "medium"
+        assert f"step 1/{medium_steps}" in env.render()
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("reward_mode", gym_env.REWARD_MODES)
+def test_render_terminal_reward_matches_step_return_and_clears_on_task_switch(reward_mode):
+    """Rendered terminal reward matches step()'s returned value across all reward modes."""
+    easy_steps = get_task("easy").n_steps
+    medium_steps = get_task("medium").n_steps
+    action = np.array([0.1, 0.8, 0.10, 130.0])
+    env = gym_env.MotorAssistGymEnv("easy", reward_mode=reward_mode, render_mode="ansi")
+    try:
+        env.reset(seed=0)
+        terminated = False
+        steps = 0
+        reward = 0.0
+        info = {}
+        while not terminated:
+            _, reward, terminated, truncated, info = env.step(action)
+            assert not truncated
+            steps += 1
+
+        assert steps == easy_steps
+        term_render = env.render()
+        assert isinstance(term_render, str) and "\n" not in term_render
+        assert term_render.startswith(f"step {easy_steps}/{easy_steps} | ")
+        assert term_render.endswith(f" | reward {reward:+.3f}")
+        if reward_mode == "terminal":
+            assert reward == pytest.approx(info["grader_score"])
+
+        # Reusing the env after completion with a different task clears state and updates length.
+        obs_vec, reset_info = env.reset(seed=1, options={"task_id": "medium"})
+        obs = env._env._last_obs_for_test
+        assert reset_info["task_id"] == "medium"
+        assert reset_info["step"] == 0 and obs_vec[-1] == 0.0
+        assert env.render() == (
+            f"step 0/{medium_steps} | action - | beta {obs.beta_arv:.3f} | "
+            f"tremor {obs.tremor_arv:.3f} | side_effect_load {obs.side_effect_load:.3f} | reward -"
+        )
+    finally:
+        env.close()
