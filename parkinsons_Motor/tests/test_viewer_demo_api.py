@@ -55,8 +55,35 @@ def test_finished_session_is_removed(client) -> None:
 
 
 def test_unknown_session(client) -> None:
-    assert client.post("/viewer/api/demo/stop/nope").json() == {"stopped": False}
+    response = client.post("/viewer/api/demo/stop/nope")
+    assert response.status_code == 200
+    assert response.json() == {"stopped": False}
     assert read_events(client, "nope") == [("error", {"message": "unknown session"})]
+
+
+def test_repeated_stop_returns_the_same_body(client) -> None:
+    session_id = client.post(
+        "/viewer/api/demo/start", json={"step_delay_ms": 0, "max_steps": 1}
+    ).json()["session_id"]
+
+    first = client.post(f"/viewer/api/demo/stop/{session_id}")
+    second = client.post(f"/viewer/api/demo/stop/{session_id}")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json() == {"stopped": True}
+    assert second.json() == {"stopped": True}
+
+
+def test_stop_after_the_stream_finished_reports_no_session(client) -> None:
+    session_id = client.post(
+        "/viewer/api/demo/start", json={"step_delay_ms": 0, "max_steps": 1}
+    ).json()["session_id"]
+    read_events(client, session_id)
+
+    response = client.post(f"/viewer/api/demo/stop/{session_id}")
+    assert response.status_code == 200
+    assert response.json() == {"stopped": False}
 
 
 @pytest.mark.parametrize(
