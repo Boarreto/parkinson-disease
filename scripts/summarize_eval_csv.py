@@ -17,7 +17,7 @@ def parse_csv_bool(raw: str) -> bool:
     raise ValueError(f"unexpected boolean value: {raw!r}")
 
 
-def summarize_csv(path: Path) -> None:
+def summarize_csv(path: Path, task: str | None = None) -> None:
     groups: dict[tuple[str, str], list[tuple[float, bool]]] = defaultdict(list)
     with path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh, strict=True)
@@ -40,13 +40,18 @@ def summarize_csv(path: Path) -> None:
                     success = parse_csv_bool(row["success"])
                 except ValueError as exc:
                     raise ValueError(f"line {reader.line_num}: {exc}") from exc
+                if task is not None and row["task_id"] != task:
+                    continue
                 groups[(row["policy"], row["task_id"])].append((score, success))
         except csv.Error as exc:
             line = reader.line_num or 1
             raise ValueError(f"{path}:{line}: {exc}") from exc
 
     if not groups:
-        print("No episode rows found.")
+        if task is None:
+            print("No episode rows found.")
+        else:
+            print(f"No episode rows found for task {task!r}.")
         return
 
     for (policy, task_id), entries in sorted(groups.items()):
@@ -63,9 +68,10 @@ def summarize_csv(path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv_path", type=Path, help="evaluator CSV file")
+    parser.add_argument("--task", help="Only summarize rows with this exact task_id")
     args = parser.parse_args()
     try:
-        summarize_csv(args.csv_path)
+        summarize_csv(args.csv_path, task=args.task)
     except (OSError, ValueError, csv.Error) as exc:
         parser.error(str(exc))
 

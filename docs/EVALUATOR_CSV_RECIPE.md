@@ -31,6 +31,10 @@ Run [scripts/summarize_eval_csv.py](../scripts/summarize_eval_csv.py) from the r
 Each row counts as one run. The script sorts the groups by policy and task, then prints the
 mean score and the fraction of successful runs for each group.
 
+To compare policies on one task, run `python scripts/summarize_eval_csv.py synthetic_eval.csv --task easy`.
+The task ID must match exactly. The script still validates every row and reports when no rows
+match the requested task. Omit `--task` to summarize all tasks.
+
 The `success` column contains text. In Python, `bool("False")` is `True` because the string is
 nonempty. The script instead matches `True` and `False` explicitly, ignoring case and surrounding
 whitespace. Other values stop the script with an error identifying the CSV line.

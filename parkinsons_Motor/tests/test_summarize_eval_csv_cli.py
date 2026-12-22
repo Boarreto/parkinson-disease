@@ -11,11 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "summarize_eval_csv.py"
 
 
-def run_summary(tmp_path: Path, contents: str) -> subprocess.CompletedProcess[str]:
+def run_summary(tmp_path: Path, contents: str, *args: str) -> subprocess.CompletedProcess[str]:
     path = tmp_path / "episodes.csv"
     path.write_text(contents, encoding="utf-8")
     return subprocess.run(
-        [sys.executable, "-I", "-S", str(SCRIPT), str(path)],
+        [sys.executable, "-I", "-S", str(SCRIPT), str(path), *args],
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -89,3 +89,26 @@ def test_correctly_quoted_row_succeeds(tmp_path: Path) -> None:
     assert result.stdout.strip() == (
         "a            | easy     | runs=1 | mean_score=0.200 | success=1/1 (100%)"
     )
+
+
+def test_task_filter_keeps_all_matching_policies(tmp_path: Path) -> None:
+    result = run_summary(
+        tmp_path,
+        "policy,task_id,score,success\nb,easy,0,False\na,easy2,1,True\na,easy,1,True\n",
+        "--task",
+        "easy",
+    )
+    assert result.returncode == 0, result.stderr
+    rows = [line.split() for line in result.stdout.splitlines()]
+    assert [(row[0], row[2], row[4], row[6]) for row in rows] == [
+        ("a", "easy", "runs=1", "mean_score=1.000"),
+        ("b", "easy", "runs=1", "mean_score=0.000"),
+    ]
+
+
+def test_task_filter_reports_no_matches(tmp_path: Path) -> None:
+    result = run_summary(
+        tmp_path, "policy,task_id,score,success\na,easy,1,True\n", "--task", "hard"
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "No episode rows found for task 'hard'.\n"
