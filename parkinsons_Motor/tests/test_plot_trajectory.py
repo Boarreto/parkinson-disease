@@ -262,6 +262,77 @@ def test_main_does_not_swallow_unexpected_errors(
     assert not out_png.exists()
 
 
+def test_summary_mode_prints_episode_facts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_script_module()
+    jsonl_path = tmp_path / "summary.jsonl"
+    out_png = tmp_path / "never_written.png"
+    DBSTrajectoryDataset([_tiny_trajectory(n_steps=5, episode_id="summary-ep", seed=7)]).save_jsonl(
+        jsonl_path
+    )
+
+    rc = mod.main(["--trajectory", str(jsonl_path), "--summary", "--output", str(out_png)])
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert captured.err == ""
+    assert "summary-ep" in captured.out
+    assert "easy" in captured.out
+    assert "Seed:    7" in captured.out
+    assert "Steps:   5" in captured.out
+    assert str(jsonl_path) in captured.out
+    assert not out_png.exists()
+
+
+def test_summary_mode_works_without_matplotlib(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_script_module()
+    jsonl_path = tmp_path / "summary.jsonl"
+    DBSTrajectoryDataset([_tiny_trajectory(n_steps=3, episode_id="no-mpl-ep")]).save_jsonl(
+        jsonl_path
+    )
+    real_import = builtins.__import__
+
+    def _block_matplotlib(name: str, *args, **kwargs):
+        if name == "matplotlib" or name.startswith("matplotlib."):
+            raise ModuleNotFoundError("No module named 'matplotlib'", name="matplotlib")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _block_matplotlib)
+
+    rc = mod.main(["--trajectory", str(jsonl_path), "--summary"])
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "no-mpl-ep" in captured.out
+    assert "analysis" not in captured.err
+
+
+def test_summary_mode_covers_the_synthetic_demo(capsys: pytest.CaptureFixture[str]) -> None:
+    mod = _load_script_module()
+
+    rc = mod.main(["--summary"])
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "synthetic demo episode" in captured.out
+    assert "synthetic-demo-0" in captured.out
+
+
+def test_format_summary_reports_an_unknown_seed() -> None:
+    mod = _load_script_module()
+    traj = _tiny_trajectory(n_steps=2, episode_id="seeded-by-none")
+    traj.seed = None
+
+    text = mod.format_summary(traj, "episode.jsonl")
+
+    assert "Episode: seeded-by-none" in text
+    assert "Seed:    unknown" in text
+    assert "Steps:   2" in text
+
+
 def test_help_succeeds_without_site_packages() -> None:
     proc = subprocess.run(
         [sys.executable, "-S", str(SCRIPT_PATH), "--help"],

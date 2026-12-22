@@ -113,6 +113,20 @@ def load_trajectory(jsonl_path: Path, index: int = 0, task: str | None = None) -
     return traj
 
 
+def format_summary(traj: DBSTrajectory, source: str) -> str:
+    """Text-only summary of one trajectory. Imports nothing optional."""
+    seed = "unknown" if traj.seed is None else str(traj.seed)
+    return "\n".join(
+        [
+            f"Trajectory summary ({source})",
+            f"  Episode: {traj.episode_id}",
+            f"  Task:    {traj.task_id}",
+            f"  Seed:    {seed}",
+            f"  Steps:   {traj.n_steps}",
+        ]
+    )
+
+
 def create_trajectory_figure(traj: DBSTrajectory, *, synthetic: bool = False) -> Figure:
     """Build a two-panel matplotlib figure of biomarkers and applied DBS amplitude."""
     plt = _require_matplotlib()
@@ -212,6 +226,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="Output PNG path. Uses a temporary directory if omitted.",
     )
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help=(
+            "Print a text summary of the selected trajectory instead of writing a PNG. "
+            "Needs no plotting dependencies."
+        ),
+    )
     args = parser.parse_args(argv)
 
     with tempfile.TemporaryDirectory(prefix="motorassist_trajectory_") as tmpdir:
@@ -230,6 +252,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (FileNotFoundError, IndexError, ValueError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
+        if args.summary:
+            source = (
+                str(args.trajectory) if args.trajectory is not None else "synthetic demo episode"
+            )
+            print(format_summary(traj, source))
+            return 0
         out_path = args.output if args.output is not None else tmp_path / "trajectory_plot.png"
         try:
             saved = plot_trajectory(traj, out_path, synthetic=is_synthetic)
