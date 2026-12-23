@@ -13,6 +13,20 @@ from parkinsons_Motor.policies import make_policy, run_episode
 from parkinsons_Motor.policies.pid import TUNED_SETTINGS, TunedPIDPolicy
 
 
+@pytest.mark.parametrize(
+    "value",
+    [float("nan"), float("inf"), float("-inf"), -0.1],
+    ids=["nan", "inf", "-inf", "negative"],
+)
+def test_tuned_policy_rejects_invalid_tremor_gain(value: float) -> None:
+    with pytest.raises(ValueError, match="tremor_gain"):
+        TunedPIDPolicy(tremor_gain=value)
+
+
+def test_tuned_policy_accepts_zero_tremor_gain() -> None:
+    assert TunedPIDPolicy(tremor_gain=0.0).tremor_gain == 0.0
+
+
 def _obs(**values: float) -> Any:
     """Only the four fields the policy may read, so reading anything else raises."""
     fields = {

@@ -160,6 +160,7 @@ class TunedPIDPolicy(PIDPolicy):
     def __init__(self, **overrides: float) -> None:
         settings = {**TUNED_SETTINGS, **overrides}
         self.tremor_gain = settings.pop("tremor_gain")
+        _check_non_negative("tremor_gain", self.tremor_gain)
         super().__init__(**settings)
 
     def act(self, obs: ParkinsonsMotorObservation) -> ParkinsonsMotorAction:
