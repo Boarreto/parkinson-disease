@@ -98,6 +98,32 @@ def test_missing_calibration_data_fails(check_setup, tmp_path: Path, monkeypatch
     assert "no calibration data" in capsys.readouterr().out
 
 
+def test_missing_calibration_directory_names_the_checkout_fix(
+    check_setup, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(check_setup, "CALIBRATION_DIR", tmp_path / "missing")
+
+    assert check_setup.main() == 1
+
+    out = capsys.readouterr().out
+    assert "full checkout" in out
+    assert check_setup.LFS_FIX in out
+    assert "Traceback" not in out
+
+
+def test_missing_calibration_directory_in_json(
+    check_setup, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(check_setup, "CALIBRATION_DIR", tmp_path / "missing")
+
+    assert check_setup.main(["--json"]) == 1
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["calibration"]["ok"] is False
+    assert payload["calibration"]["files"] == 0
+    assert "full checkout" in payload["calibration"]["fix"]
+
+
 def test_missing_required_package_fails(check_setup, monkeypatch, capsys) -> None:
     monkeypatch.setattr(
         check_setup, "import_problem", lambda name: "is not installed" if name == "numpy" else ""

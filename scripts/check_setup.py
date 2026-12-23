@@ -38,6 +38,9 @@ LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/"
 SYNC = "cd parkinsons_Motor; uv sync --extra dev"  # the install command in CONTRIBUTING.md
 LFS_FIX = "git lfs install; git lfs pull"
 READ_FIX = "Check the file path and read permissions."
+CHECKOUT_FIX = (
+    "The calibration directory is missing; run this from a full checkout of the repository."
+)
 USAGE = "usage: check_setup.py [--json]"
 
 
@@ -94,7 +97,8 @@ def optional_entries() -> dict[str, dict]:
 
 def calibration_entry() -> dict:
     """Check each CSV prefix once, recording read failures alongside Git LFS pointers."""
-    csvs = sorted(CALIBRATION_DIR.glob("*.csv"))
+    missing_directory = not CALIBRATION_DIR.is_dir()
+    csvs = [] if missing_directory else sorted(CALIBRATION_DIR.glob("*.csv"))
     pointers = []
     unreadable = {}
     for path in csvs:
@@ -114,6 +118,8 @@ def calibration_entry() -> dict:
     if unreadable:
         entry["unreadable"] = unreadable
         entry["fix"] = f"{LFS_FIX}\n{READ_FIX}" if pointers else READ_FIX
+    elif missing_directory:
+        entry["fix"] = f"{CHECKOUT_FIX}\n{LFS_FIX}"
     elif not csvs or pointers:
         entry["fix"] = LFS_FIX
     return entry
