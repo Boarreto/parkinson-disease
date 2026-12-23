@@ -70,3 +70,43 @@ def test_healthy_force_reference_matches_the_force_trace(state) -> None:
     # trace is downsampled x100, so its maximum is within a few mN of that peak.
     assert state.healthy_force_mn == pytest.approx(raw("Force_amplitude_values").max(), rel=1e-4)
     assert all(0.0 <= w.force_preserved <= 1.0 for w in state.timeline)
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf"])
+def test_non_finite_values_are_rejected_with_their_line(tmp_path, monkeypatch, bad) -> None:
+    # The blank line checks that the reported number is the line in the file.
+    (tmp_path / "beta_values.csv").write_text(f"0.1\n\n0.2\n{bad}\n0.3\n", encoding="utf-8")
+    monkeypatch.setattr(calibrator, "_RESULTS", tmp_path)
+
+    with pytest.raises(calibrator.CalibrationDataError) as exc:
+        calibrator._csv("beta_values")
+
+    message = str(exc.value)
+    assert "beta_values.csv, line 4: non-finite value" in message
+    assert repr(bad) in message
+
+
+@pytest.mark.parametrize("name", ["Force_times", "Motor_Symptom_Sample_Times"])
+def test_a_repeated_sample_time_is_rejected_with_its_line(tmp_path, monkeypatch, name) -> None:
+    (tmp_path / f"{name}.csv").write_text("0.0\n0.5\n1.0\n0.5\n", encoding="utf-8")
+    monkeypatch.setattr(calibrator, "_RESULTS", tmp_path)
+
+    with pytest.raises(calibrator.CalibrationDataError) as exc:
+        calibrator._csv(name)
+
+    assert f"{name}.csv, line 4: duplicate sample time '0.5'" in str(exc.value)
+
+
+def test_signal_values_may_repeat(tmp_path, monkeypatch) -> None:
+    (tmp_path / "beta_values.csv").write_text("0.5\n0.5\n0.5\n", encoding="utf-8")
+    monkeypatch.setattr(calibrator, "_RESULTS", tmp_path)
+
+    data = calibrator._csv("beta_values")
+
+    assert data is not None
+    assert data.tolist() == [0.5, 0.5, 0.5]
+
+
+@pytest.mark.parametrize("path", sorted(calibrator._RESULTS.glob("*.csv")), ids=lambda p: p.stem)
+def test_shipped_calibration_files_pass_the_value_checks(path) -> None:
+    assert calibrator._csv(path.stem) is not None
