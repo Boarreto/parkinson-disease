@@ -18,6 +18,7 @@ from parkinsons_Motor.evaluation.evaluate import (
     write_report,
 )
 from parkinsons_Motor.patient_profiles import PROFILE_REGISTRY
+from parkinsons_Motor.policies import list_policies
 from parkinsons_Motor.tasks.registry import TASK_REGISTRY
 
 
@@ -752,3 +753,22 @@ def test_cli_rejects_unknown_task_without_starting_evaluation(capsys, no_evaluat
 
     assert exc.value.code == 2
     assert "unknown task 'unknown_task_id'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "policy_args",
+    [
+        ["heurstic"],
+        ["heuristic", "heurstic"],
+    ],
+)
+def test_cli_names_the_unknown_policy_and_the_available_ones(capsys, no_evaluation, policy_args):
+    with pytest.raises(SystemExit) as exc:
+        main(["--policies", *policy_args])
+
+    assert exc.value.code == 2
+    # The last line is the message; the lines above it are argparse's usage block.
+    message = capsys.readouterr().err.splitlines()[-1]
+    assert "argument --policies: invalid choice: 'heurstic'" in message
+    for name in list_policies():
+        assert name in message
