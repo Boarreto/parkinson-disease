@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import json
 import math
 from collections import defaultdict
 from pathlib import Path
@@ -17,7 +18,7 @@ def parse_csv_bool(raw: str) -> bool:
     raise ValueError(f"unexpected boolean value: {raw!r}")
 
 
-def summarize_csv(path: Path, task: str | None = None) -> None:
+def summarize_csv(path: Path, task: str | None = None, *, as_json: bool = False) -> None:
     groups: dict[tuple[str, str], list[tuple[float, bool]]] = defaultdict(list)
     with path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh, strict=True)
@@ -48,20 +49,40 @@ def summarize_csv(path: Path, task: str | None = None) -> None:
             raise ValueError(f"{path}:{line}: {exc}") from exc
 
     if not groups:
-        if task is None:
+        if as_json:
+            print(json.dumps({"groups": []}, indent=2))
+        elif task is None:
             print("No episode rows found.")
         else:
             print(f"No episode rows found for task {task!r}.")
         return
 
+    rows = []
     for (policy, task_id), entries in sorted(groups.items()):
         runs = len(entries)
         mean_score = sum(score for score, _ in entries) / runs
         successes = sum(1 for _, ok in entries if ok)
         success_frac = successes / runs
+        rows.append(
+            {
+                "policy": policy,
+                "task_id": task_id,
+                "runs": runs,
+                "mean_score": mean_score,
+                "successes": successes,
+                "success_rate": success_frac,
+            }
+        )
+
+    if as_json:
+        print(json.dumps({"groups": rows}, indent=2))
+        return
+
+    for row in rows:
         print(
-            f"{policy:12s} | {task_id:8s} | runs={runs} | "
-            f"mean_score={mean_score:.3f} | success={successes}/{runs} ({success_frac:.0%})"
+            f"{row['policy']:12s} | {row['task_id']:8s} | runs={row['runs']} | "
+            f"mean_score={row['mean_score']:.3f} | "
+            f"success={row['successes']}/{row['runs']} ({row['success_rate']:.0%})"
         )
 
 
@@ -69,9 +90,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv_path", type=Path, help="evaluator CSV file")
     parser.add_argument("--task", help="Only summarize rows with this exact task_id")
+    parser.add_argument("--json", action="store_true", help="Emit a JSON document instead of text")
     args = parser.parse_args()
     try:
-        summarize_csv(args.csv_path, task=args.task)
+        summarize_csv(args.csv_path, task=args.task, as_json=args.json)
     except (OSError, ValueError, csv.Error) as exc:
         parser.error(str(exc))
 

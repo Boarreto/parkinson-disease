@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -315,3 +316,64 @@ def test_summarize_csv_accepts_correctly_quoted_valid_row(
     assert captured.out.strip() == (
         "a            | easy     | runs=1 | mean_score=0.200 | success=1/1 (100%)"
     )
+
+
+def test_summarize_csv_json_output(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    csv_file = tmp_path / "eval.csv"
+    csv_file.write_text(
+        "\n".join(
+            [
+                "policy,task_id,score,success",
+                "grpo,task_b,0.5,False",
+                "baseline,task_a,0.2,true",
+                "baseline,task_a,0.6,FALSE",
+                "grpo,task_b,1.0,True",
+                "grpo,task_a,0.75, true ",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    summarize_eval_csv.summarize_csv(csv_file, as_json=True)
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload == {
+        "groups": [
+            {
+                "policy": "baseline",
+                "task_id": "task_a",
+                "runs": 2,
+                "mean_score": 0.4,
+                "successes": 1,
+                "success_rate": 0.5,
+            },
+            {
+                "policy": "grpo",
+                "task_id": "task_a",
+                "runs": 1,
+                "mean_score": 0.75,
+                "successes": 1,
+                "success_rate": 1.0,
+            },
+            {
+                "policy": "grpo",
+                "task_id": "task_b",
+                "runs": 2,
+                "mean_score": 0.75,
+                "successes": 1,
+                "success_rate": 0.5,
+            },
+        ]
+    }
+
+
+def test_summarize_csv_json_output_is_valid_when_empty(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    csv_file = tmp_path / "empty.csv"
+    csv_file.write_text("policy,task_id,score,success\n", encoding="utf-8")
+
+    summarize_eval_csv.summarize_csv(csv_file, as_json=True)
+
+    assert json.loads(capsys.readouterr().out) == {"groups": []}
