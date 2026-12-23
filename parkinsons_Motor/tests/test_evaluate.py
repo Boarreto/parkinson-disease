@@ -752,3 +752,57 @@ def test_cli_rejects_unknown_task_without_starting_evaluation(capsys, no_evaluat
 
     assert exc.value.code == 2
     assert "unknown task 'unknown_task_id'" in capsys.readouterr().err
+
+
+_SMALL_RUN = ["--policies", "no_dbs", "--tasks", "easy", "--seeds", "0"]
+
+
+@pytest.mark.parametrize(
+    "method, target",
+    [
+        ("mkdir", "reports"),
+        ("write_text", "run.json"),
+        ("open", "run.csv"),
+    ],
+)
+def test_cli_reports_a_failed_report_write_without_a_table(
+    tmp_path, monkeypatch, capsys, method, target
+):
+    original = getattr(Path, method)
+
+    def refuse(self, *args, **kwargs):
+        if self.name == target:
+            raise PermissionError(13, "Permission denied", str(self))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, method, refuse)
+
+    with pytest.raises(SystemExit) as exc:
+        main([*_SMALL_RUN, "--out", str(tmp_path / "reports" / "run")])
+
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "error: cannot write report" in captured.err
+    assert target in captured.err and "Permission denied" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_cli_reports_an_output_folder_that_is_a_file(tmp_path, capsys):
+    (tmp_path / "taken").write_text("not a folder", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exc:
+        main([*_SMALL_RUN, "--out", str(tmp_path / "taken" / "run")])
+
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "cannot write report" in captured.err and "taken" in captured.err
+
+
+def test_write_report_still_raises_for_python_callers(tmp_path):
+    (tmp_path / "taken").write_text("not a folder", encoding="utf-8")
+    report = evaluate(["no_dbs"], ["easy"], [0])
+
+    with pytest.raises(OSError):
+        write_report(report, tmp_path / "taken" / "run")
