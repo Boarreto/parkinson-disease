@@ -82,6 +82,14 @@ def search(
     without re-running it.
     """
     seeds = list(seeds)
+    if not seeds:
+        raise ValueError("seeds must not be empty")
+    if population < 1:
+        raise ValueError(f"population must be >= 1, got {population}")
+    if iterations < 1:
+        raise ValueError(f"iterations must be >= 1, got {iterations}")
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}")
     if set(seeds) & set(EVALUATION_SEEDS):
         raise ValueError("training seeds must not include the leaderboard seeds 0-9")
     rng = np.random.default_rng(0)

@@ -80,6 +80,30 @@ def test_search_refuses_leaderboard_seeds():
         pid_search.search(seeds=[9, 1000], population=2, iterations=1)
 
 
+@pytest.mark.parametrize(
+    ("overrides", "field"),
+    [
+        ({"seeds": []}, "seeds"),
+        ({"population": 0}, "population"),
+        ({"population": -3}, "population"),
+        ({"iterations": 0}, "iterations"),
+        ({"workers": 0}, "workers"),
+    ],
+    ids=["no-seeds", "zero-population", "negative-population", "zero-iterations", "zero-workers"],
+)
+def test_search_rejects_invalid_inputs(overrides: dict, field: str) -> None:
+    options = {
+        "task_id": "easy",
+        "seeds": [1000],
+        "population": 2,
+        "iterations": 1,
+        **overrides,
+    }
+
+    with pytest.raises(ValueError, match=field):
+        pid_search.search(**options)
+
+
 def test_search_returns_settings_within_bounds():
     result = pid_search.search(task_id="easy", seeds=[1000], population=2, iterations=1)
 
