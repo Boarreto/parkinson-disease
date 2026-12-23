@@ -635,3 +635,15 @@ def test_dataset_summary_statistics(synthetic_dataset):
 
 def test_dataset_summary_empty():
     assert DBSTrajectoryDataset().summary() == {"n": 0}
+
+
+@pytest.mark.parametrize("policy_name", ["const_mid", "pid"])
+@pytest.mark.parametrize("task_id", ["easy", "medium"])
+def test_recording_does_not_change_an_episode(policy_name: str, task_id: str) -> None:
+    plain = run_episode(make_policy(policy_name), task_id, seed=3, record=False)
+    recorded = run_episode(make_policy(policy_name), task_id, seed=3, record=True)
+
+    assert recorded.to_dict() == plain.to_dict()
+    assert plain.trajectory is None
+    assert recorded.trajectory is not None
+    assert len(recorded.trajectory.steps) == recorded.n_steps
