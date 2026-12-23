@@ -46,6 +46,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
+    parser.add_argument(
+        "--only-changed",
+        action="store_true",
+        help="Omit matched rows whose score did not change.",
+    )
     args = parser.parse_args()
     try:
         before = read_scores(args.before)
@@ -66,7 +71,10 @@ def main() -> None:
         elif key not in before:
             writer.writerow((*key, "after_only", ""))
         else:
-            writer.writerow((*key, "matched", after[key] - before[key]))
+            delta = after[key] - before[key]
+            if args.only_changed and delta == 0:
+                continue
+            writer.writerow((*key, "matched", delta))
 
 
 if __name__ == "__main__":
