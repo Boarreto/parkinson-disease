@@ -667,3 +667,75 @@ def test_create_trajectory_figure_aligns_beta_tremor_and_step_indices() -> None:
         assert list(dbs_line.get_ydata()) == expected_applied
     finally:
         plt.close(fig)
+
+
+def test_load_trajectory_selects_a_unique_episode_id(tmp_path: Path) -> None:
+    mod = _load_script_module()
+    episodes = [
+        _tiny_trajectory(n_steps=2, episode_id="ep-a", seed=1),
+        _tiny_trajectory(n_steps=2, episode_id="ep-b", seed=2),
+    ]
+    jsonl_path = tmp_path / "episodes.jsonl"
+    DBSTrajectoryDataset(episodes).save_jsonl(jsonl_path)
+
+    assert mod.load_trajectory(jsonl_path, episode_id="ep-b").seed == 2
+
+
+def test_load_trajectory_rejects_an_absent_episode_id(tmp_path: Path) -> None:
+    mod = _load_script_module()
+    episodes = [
+        _tiny_trajectory(n_steps=2, episode_id="ep-a"),
+        _tiny_trajectory(n_steps=2, episode_id="ep-b"),
+    ]
+    jsonl_path = tmp_path / "episodes.jsonl"
+    DBSTrajectoryDataset(episodes).save_jsonl(jsonl_path)
+
+    with pytest.raises(
+        ValueError, match=r"No trajectories with episode_id 'absent'.*available: ep-a, ep-b"
+    ):
+        mod.load_trajectory(jsonl_path, episode_id="absent")
+
+
+def test_load_trajectory_requires_an_index_for_duplicate_episode_ids(tmp_path: Path) -> None:
+    mod = _load_script_module()
+    episodes = [
+        _tiny_trajectory(n_steps=2, episode_id="dup", seed=1),
+        _tiny_trajectory(n_steps=2, episode_id="dup", seed=2),
+    ]
+    jsonl_path = tmp_path / "duplicate_ids.jsonl"
+    DBSTrajectoryDataset(episodes).save_jsonl(jsonl_path)
+
+    with pytest.raises(ValueError, match=r"episode_id 'dup' appears 2 times.*pass --index"):
+        mod.load_trajectory(jsonl_path, episode_id="dup")
+    assert mod.load_trajectory(jsonl_path, index=1, episode_id="dup").seed == 2
+
+
+def test_plot_trajectory_cli_selects_an_episode_id(tmp_path: Path) -> None:
+    mod = _load_script_module()
+    episodes = [
+        _tiny_trajectory(n_steps=2, episode_id="ep-a"),
+        _tiny_trajectory(n_steps=2, episode_id="ep-b"),
+    ]
+    jsonl_path = tmp_path / "episodes.jsonl"
+    DBSTrajectoryDataset(episodes).save_jsonl(jsonl_path)
+    out_png = tmp_path / "ep-b.png"
+
+    rc = mod.main(
+        ["--trajectory", str(jsonl_path), "--episode-id", "ep-b", "--output", str(out_png)]
+    )
+
+    assert rc == 0
+    assert out_png.is_file()
+
+
+def test_plot_trajectory_cli_reports_an_absent_episode_id(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_script_module()
+    jsonl_path = tmp_path / "episode.jsonl"
+    DBSTrajectoryDataset([_tiny_trajectory(episode_id="ep-a")]).save_jsonl(jsonl_path)
+
+    rc = mod.main(["--trajectory", str(jsonl_path), "--episode-id", "absent"])
+
+    assert rc == 1
+    assert "No trajectories with episode_id 'absent'" in capsys.readouterr().err

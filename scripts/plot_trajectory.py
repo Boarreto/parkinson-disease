@@ -82,11 +82,17 @@ def build_synthetic_trajectory(n_steps: int = 24) -> DBSTrajectory:
     return traj
 
 
-def load_trajectory(jsonl_path: Path, index: int = 0, task: str | None = None) -> DBSTrajectory:
+def load_trajectory(
+    jsonl_path: Path,
+    index: int | None = None,
+    task: str | None = None,
+    episode_id: str | None = None,
+) -> DBSTrajectory:
     """Load one trajectory by 0-based index from a JSONL file.
 
-    When ``task`` is set, only episodes with that task id are considered, and
-    ``index`` indexes into that filtered list.
+    ``task`` and ``episode_id`` filter the episodes before ``index`` selects
+    one. When an ``episode_id`` repeats, ``index`` is required so the choice
+    is explicit; a unique ID needs no index.
     """
     from parkinsons_Motor.training.trajectory import DBSTrajectoryDataset
 
@@ -101,8 +107,28 @@ def load_trajectory(jsonl_path: Path, index: int = 0, task: str | None = None) -
             raise ValueError(
                 f"No trajectories with task {task!r} in {jsonl_path} (available: {available})"
             )
+    if episode_id is not None:
+        matches = [traj for traj in selected if traj.episode_id == episode_id]
+        if not matches:
+            available = ", ".join(sorted({traj.episode_id for traj in dataset}))
+            raise ValueError(
+                f"No trajectories with episode_id {episode_id!r} in {jsonl_path} "
+                f"(available: {available})"
+            )
+        if len(matches) > 1 and index is None:
+            raise ValueError(
+                f"episode_id {episode_id!r} appears {len(matches)} times in {jsonl_path}; "
+                "pass --index to choose one"
+            )
+        selected = matches
+    if index is None:
+        index = 0
     if not (0 <= index < len(selected)):
-        scope = f" matching task {task!r}" if task is not None else ""
+        scope = ""
+        if task is not None:
+            scope += f" matching task {task!r}"
+        if episode_id is not None:
+            scope += f" matching episode_id {episode_id!r}"
         raise IndexError(
             f"Trajectory index {index} out of range for {jsonl_path} "
             f"(contains {len(selected)}{scope})"
@@ -212,13 +238,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--index",
         type=int,
-        default=0,
+        default=None,
         help="0-based episode index to plot from the JSONL file (default: 0).",
     )
     parser.add_argument(
         "--task",
         default=None,
         help="Only consider episodes with this task id before applying --index.",
+    )
+    parser.add_argument(
+        "--episode-id",
+        default=None,
+        help="Select an episode by its episode_id; pass --index if the ID repeats.",
     )
     parser.add_argument(
         "--output",
@@ -248,7 +279,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             jsonl_path = args.trajectory
 
         try:
-            traj = load_trajectory(jsonl_path, index=args.index, task=args.task)
+            traj = load_trajectory(
+                jsonl_path, index=args.index, task=args.task, episode_id=args.episode_id
+            )
         except (FileNotFoundError, IndexError, ValueError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
