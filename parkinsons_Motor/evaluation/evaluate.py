@@ -293,10 +293,19 @@ def main(argv: Sequence[str] | None = None) -> None:
         patient_profile_id=args.patient_profile,
         trajectories=args.trajectories,
     )
-    print(to_markdown(report))
+    written: tuple[Path, ...] = ()
     if args.out:
-        for path in write_report(report, args.out):
-            print(f"wrote {path}")
+        # Write before printing, so a failed write leaves no table that looks saved.
+        # write_report() still raises OSError for Python callers; only the CLI turns it
+        # into a message.
+        try:
+            written = write_report(report, args.out)
+        except OSError as exc:
+            where = exc.filename or " and ".join(map(str, report_paths(args.out)))
+            ap.exit(1, f"{ap.prog}: error: cannot write report {where}: {exc.strerror or exc}\n")
+    print(to_markdown(report))
+    for path in written:
+        print(f"wrote {path}")
     if args.trajectories:
         print(f"wrote {args.trajectories}")
 
