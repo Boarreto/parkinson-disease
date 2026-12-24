@@ -19,6 +19,7 @@ from parkinsons_Motor.evaluation.evaluate import (
 )
 from parkinsons_Motor.patient_profiles import PROFILE_REGISTRY
 from parkinsons_Motor.tasks.registry import TASK_REGISTRY
+from parkinsons_Motor.tests.test_task_registry import LEGACY_ALIASES
 
 
 def test_parse_seeds_accepts_ranges_and_single_values():
@@ -266,7 +267,7 @@ def test_task_groups_come_from_the_registry_difficulty():
     assert "beta_suppression" not in TASK_GROUPS["all"]
 
 
-def test_expand_tasks_expands_groups_and_keeps_ids_and_aliases():
+def test_expand_tasks_expands_groups_and_keeps_ids():
     assert expand_tasks(["expert"]) == TASK_GROUPS["expert"]
     assert expand_tasks(["public", "fragile_patient"]) == [
         "easy",
@@ -275,7 +276,9 @@ def test_expand_tasks_expands_groups_and_keeps_ids_and_aliases():
         "fragile_patient",
     ]
     assert expand_tasks(["hard", "easy"]) == ["hard", "easy"]
-    assert expand_tasks(["beta_suppression"]) == ["beta_suppression"]
+    # An alias becomes the canonical id, so it can't run the same task twice.
+    assert expand_tasks(["beta_suppression"]) == ["easy"]
+    assert expand_tasks(["easy", "calm_start", "full_episode"]) == ["easy", "hard"]
     # Repeats are dropped, keeping the first occurrence.
     assert expand_tasks(["easy", "public", "all"]) == TASK_GROUPS["all"]
 
@@ -296,8 +299,14 @@ def test_cli_default_is_still_easy_medium_hard(tmp_path):
     assert _cli_config(tmp_path)["tasks"] == ["easy", "medium", "hard"]
 
 
-def test_cli_still_accepts_a_legacy_alias(tmp_path):
-    assert _cli_config(tmp_path, "--tasks", "beta_suppression")["tasks"] == ["beta_suppression"]
+@pytest.mark.parametrize("alias, task_id", sorted(LEGACY_ALIASES.items()))
+def test_cli_reports_a_legacy_alias_under_the_canonical_task_id(tmp_path, alias, task_id):
+    main(["--policies", "no_dbs", "--tasks", alias, "--seeds", "0", "--out", str(tmp_path / "run")])
+
+    report = json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))
+    assert report["config"]["tasks"] == [task_id]
+    assert list(report["results"]["no_dbs"]["tasks"]) == [task_id]
+    assert [episode["task_id"] for episode in report["episodes"]] == [task_id]
 
 
 def test_cli_rejects_an_unknown_task(capsys):
