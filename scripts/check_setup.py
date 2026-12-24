@@ -37,6 +37,7 @@ CALIBRATION_DIR = (
 LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/"
 SYNC = "cd parkinsons_Motor; uv sync --extra dev"  # the install command in CONTRIBUTING.md
 LFS_FIX = "git lfs install; git lfs pull"
+EMPTY_FIX = "Restore the empty CSV from a complete copy of the calibration data."
 READ_FIX = "Check the file path and read permissions."
 CHECKOUT_FIX = (
     "The calibration directory is missing; run this from a full checkout of the repository."
@@ -96,32 +97,42 @@ def optional_entries() -> dict[str, dict]:
 
 
 def calibration_entry() -> dict:
-    """Check each CSV prefix once, recording read failures alongside Git LFS pointers."""
+    """Check each CSV prefix once, detecting empty files, read failures and Git LFS pointers."""
     missing_directory = not CALIBRATION_DIR.is_dir()
     csvs = [] if missing_directory else sorted(CALIBRATION_DIR.glob("*.csv"))
+    empty = []
     pointers = []
     unreadable = {}
     for path in csvs:
         try:
             with open(path, "rb") as handle:
-                if handle.read(len(LFS_POINTER_PREFIX)) == LFS_POINTER_PREFIX:
+                prefix = handle.read(len(LFS_POINTER_PREFIX))
+                if not prefix:
+                    empty.append(path.name)
+                elif prefix == LFS_POINTER_PREFIX:
                     pointers.append(path.name)
         except OSError as exc:
             unreadable[path.name] = exc.strerror or str(exc) or type(exc).__name__
 
     entry = {
-        "ok": bool(csvs) and not pointers and not unreadable,
+        "ok": bool(csvs) and not empty and not pointers and not unreadable,
         "files": len(csvs),
         "pointers": pointers,
         "directory": str(CALIBRATION_DIR),
     }
+    fixes = []
+    if missing_directory:
+        fixes.append(CHECKOUT_FIX)
+    if not csvs or pointers:
+        fixes.append(LFS_FIX)
+    if empty:
+        entry["empty"] = empty
+        fixes.append(EMPTY_FIX)
     if unreadable:
         entry["unreadable"] = unreadable
-        entry["fix"] = f"{LFS_FIX}\n{READ_FIX}" if pointers else READ_FIX
-    elif missing_directory:
-        entry["fix"] = f"{CHECKOUT_FIX}\n{LFS_FIX}"
-    elif not csvs or pointers:
-        entry["fix"] = LFS_FIX
+        fixes.append(READ_FIX)
+    if fixes:
+        entry["fix"] = "\n".join(fixes)
     return entry
 
 
@@ -186,6 +197,8 @@ def render(result: dict) -> None:
             f"{len(calibration['pointers'])} calibration files are Git LFS pointers: {names}{more}",
             LFS_FIX,
         )
+    for name in calibration.get("empty", []):
+        report("FAIL", f"empty calibration file: {name}", EMPTY_FIX)
     for name, problem in calibration.get("unreadable", {}).items():
         report("FAIL", f"cannot read {name}: {problem}", READ_FIX)
     print("Optional:")

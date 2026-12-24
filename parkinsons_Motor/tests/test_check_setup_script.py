@@ -49,10 +49,29 @@ def test_lfs_pointer_files_fail_with_the_fix(check_setup, capsys) -> None:
     assert "git lfs pull" in out
 
 
+def test_empty_calibration_fails_alongside_valid_data(check_setup, capsys) -> None:
+    empty = check_setup.CALIBRATION_DIR / "b.csv"
+    empty.write_bytes(b"")
+    assert check_setup.main() == 1
+    text = capsys.readouterr().out
+    assert "[FAIL] empty calibration file: b.csv" in text
+    assert "Restore" in text
+    assert check_setup.main(["--json"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert not payload["ok"]
+    assert not payload["calibration"]["ok"]
+    assert payload["calibration"]["empty"] == ["b.csv"]
+    assert "Restore" in payload["calibration"]["fix"]
+    assert empty.read_bytes() == b""
+
+
+@pytest.mark.parametrize("with_empty", [False, True])
 @pytest.mark.parametrize("with_pointer", [False, True])
 def test_unreadable_calibration_fails_in_text_and_json(
-    check_setup, monkeypatch, capsys, with_pointer
+    check_setup, monkeypatch, capsys, with_pointer, with_empty
 ) -> None:
+    if with_empty:
+        (check_setup.CALIBRATION_DIR / "c.csv").touch()
     blocked = check_setup.CALIBRATION_DIR / "a.csv"
     if with_pointer:
         (check_setup.CALIBRATION_DIR / "b.csv").write_text(POINTER)
@@ -66,6 +85,7 @@ def test_unreadable_calibration_fails_in_text_and_json(
     assert check_setup.main() == 1
     text = capsys.readouterr()
     assert text.err == ""
+    assert ("[FAIL] empty calibration file: c.csv" in text.out) == with_empty
     assert "[FAIL] cannot read a.csv: access denied" in text.out
     assert ("Git LFS pointers: b.csv" in text.out) == with_pointer
     assert ("git lfs pull" in text.out) == with_pointer
@@ -77,7 +97,11 @@ def test_unreadable_calibration_fails_in_text_and_json(
     assert payload["ok"] is False
     calibration = payload["calibration"]
     assert calibration["ok"] is False
-    assert calibration["files"] == 2
+    assert calibration["files"] == (3 if with_empty else 2)
+    assert calibration.get("empty", []) == (["c.csv"] if with_empty else [])
+    assert ("Restore" in calibration["fix"]) == with_empty
+    assert "permissions" in calibration["fix"]
+    assert ("git lfs pull" in calibration["fix"]) == with_pointer
     assert calibration["unreadable"] == {"a.csv": "access denied"}
     assert calibration["pointers"] == (["b.csv"] if with_pointer else [])
 
