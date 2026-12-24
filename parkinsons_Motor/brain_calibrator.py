@@ -31,6 +31,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -63,6 +64,27 @@ def _raise_if_lfs_pointer(path: Path) -> None:
             "Install Git LFS (https://git-lfs.com) and run `git lfs pull` "
             "in the repository to download the Fleming model outputs."
         )
+
+
+def _raise_if_bad_values(path: Path, name: str, values: np.ndarray) -> None:
+    """Fail clearly on values that would silently distort the calibration.
+
+    Every value must be finite. In the ``*_times`` files each sample time is the key
+    the matching signal is looked up by, so it must not repeat.
+    """
+    bad = ~np.isfinite(values)
+    problem = "non-finite value"
+    if not bad.any() and name.lower().endswith("_times"):
+        _, first = np.unique(values, return_index=True)
+        bad = np.ones(values.size, dtype=bool)
+        bad[first] = False
+        problem = "duplicate sample time"
+    if not bad.any():
+        return
+    with open(path, encoding="utf-8") as handle:
+        rows = ((number, line.strip()) for number, line in enumerate(handle, 1) if line.strip())
+        number, text = next(islice(rows, int(np.argmax(bad)), None))
+    raise CalibrationDataError(f"{path}, line {number}: {problem} {text!r}")
 
 
 # ── data containers ───────────────────────────────────────────────────────────
@@ -151,10 +173,12 @@ def _csv(name: str) -> np.ndarray | None:
     try:
         logger.debug("loading %s (%.2f MB)", p.name, p.stat().st_size / 1e6)
         with open(p) as f:
-            return np.array([float(line) for line in f if line.strip()], dtype=np.float32)
+            values = np.array([float(line) for line in f if line.strip()], dtype=np.float32)
     except (OSError, ValueError) as e:
         logger.error("could not load calibration file %s: %s", p.name, e)
         return None
+    _raise_if_bad_values(p, name, values)
+    return values
 
 
 def _csv_safe(name: str, fallback_len: int = 0) -> np.ndarray:
