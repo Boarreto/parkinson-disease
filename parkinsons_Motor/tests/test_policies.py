@@ -277,3 +277,18 @@ def test_constant_policies_keep_independent_settings():
     assert action_two.motor_command == 0.2
     assert action_two.dbs_amplitude == 3.0
     assert action_two.dbs_pulse_width == 0.15
+
+
+@pytest.mark.parametrize("first_task", ["hard", "medium", "fragile_patient"])
+def test_a_reused_heuristic_policy_starts_the_next_episode_fresh(first_task):
+    reused = make_policy("heuristic")
+    run_episode(reused, first_task, seed=0)
+    # The first episode must leave a remembered amplitude, or this test proves nothing.
+    assert reused._last_amp is not None
+
+    again = run_episode(reused, "medium", seed=3, record=True)
+    fresh = run_episode(make_policy("heuristic"), "medium", seed=3, record=True)
+
+    assert [s.action for s in again.trajectory.steps] == [s.action for s in fresh.trajectory.steps]
+    assert again.score == fresh.score
+    assert again.total_reward == fresh.total_reward
