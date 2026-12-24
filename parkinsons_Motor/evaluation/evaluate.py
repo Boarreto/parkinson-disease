@@ -55,11 +55,13 @@ def expand_tasks(specs: Iterable[str]) -> list[str]:
     """Expand group names into their task ids, keeping order and dropping repeats.
 
     ``["public", "fragile_patient"]`` -> ``["easy", "medium", "hard", "fragile_patient"]``.
-    Task ids and aliases are kept as given.
+    A legacy alias becomes its task's canonical id, so reports name each task one way:
+    ``["beta_suppression", "easy"]`` -> ``["easy"]``.
     """
     tasks: list[str] = []
     for spec in specs:
-        for task_id in TASK_GROUPS.get(spec, [spec]):
+        for name in TASK_GROUPS.get(spec, [spec]):
+            task_id = TASK_REGISTRY[name].task_id if name in TASK_REGISTRY else name
             if task_id not in tasks:
                 tasks.append(task_id)
     return tasks
@@ -246,7 +248,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         help=(
             f"task ids or groups (default: public). public: {' '.join(TASK_GROUPS['public'])}. "
             f"expert: {' '.join(TASK_GROUPS['expert'])}. all: both groups. "
-            "Legacy task aliases are still accepted."
+            "Legacy task aliases are still accepted and reported under the task id."
         ),
     )
     ap.add_argument("--seeds", nargs="+", default=["0-9"], help="seeds or ranges, e.g. 0-9 42")
@@ -293,10 +295,19 @@ def main(argv: Sequence[str] | None = None) -> None:
         patient_profile_id=args.patient_profile,
         trajectories=args.trajectories,
     )
-    print(to_markdown(report))
+    written: tuple[Path, ...] = ()
     if args.out:
-        for path in write_report(report, args.out):
-            print(f"wrote {path}")
+        # Write before printing, so a failed write leaves no table that looks saved.
+        # write_report() still raises OSError for Python callers; only the CLI turns it
+        # into a message.
+        try:
+            written = write_report(report, args.out)
+        except OSError as exc:
+            where = exc.filename or " and ".join(map(str, report_paths(args.out)))
+            ap.exit(1, f"{ap.prog}: error: cannot write report {where}: {exc.strerror or exc}\n")
+    print(to_markdown(report))
+    for path in written:
+        print(f"wrote {path}")
     if args.trajectories:
         print(f"wrote {args.trajectories}")
 
